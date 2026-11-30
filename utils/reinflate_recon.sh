@@ -16,8 +16,8 @@
 
 
 ## user specified
-recon_dir="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder/utils/no_per_vertex_demeaning"
-model_path="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/2026-11-11-23:35:24-epoch_100-LR_0.005-dims_192-optim_AdamW"
+recon_dir="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder/utils/second_trial_with_record"
+model_path=/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/2026-11-25-15:35:09-epoch_100-LR_0.0001-dims_192-optim_AdamW
 
 
 
@@ -75,6 +75,8 @@ for file in "${recon_dir}"/*; do
 
         cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii" "${recon_dir}"
         cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.midthickness.32k_fs_LR.surf.gii" "${recon_dir}"
+        cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.inflated.32k_fs_LR.surf.gii" "${recon_dir}"
+
     fi
 
 done
