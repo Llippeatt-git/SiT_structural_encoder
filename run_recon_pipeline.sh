@@ -55,8 +55,7 @@ mkdir -p "${ico_store}" "${surfaces}"
 
 module load workbench
 
-
-ids_list=()
+type="corrThickness"
 
 for file in "${recon_dir}"/*; do
 
@@ -64,7 +63,6 @@ for file in "${recon_dir}"/*; do
     [[ -f "${file}" ]] || continue
 
     full_sphere=$(basename "$file")
-    type="corrThickness"
 
     subject_no_id="${full_sphere%%-*}"
 
@@ -72,8 +70,6 @@ for file in "${recon_dir}"/*; do
     id="${id%%-*}"
 
     if [[ "${id}" =~ ^[0-9]+$ ]]; then
-        ids_list+=("${id}")
-
         echo "Resampling ${full_sphere} (subject ${id})"
         to_sphere_L="${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii"
 
@@ -97,12 +93,41 @@ for file in "${recon_dir}"/*; do
 
 done
 
-for id_ in $ids_list; do 
-    origin="${recon_dir}/original_{high_medium_or_low}_correlation_subj_${id_}_${type}_32k_fs.L.shape.gii"
-    recons="${recon_dir}/reconstructed_{high_medium_or_low}_correlation_subj_${id_}_${type}_32k_fs.L.shape.gii"
+##############################
+###  3. POSTGAME ANALYSIS  ###
+##############################
 
-    python3 ../utils/postgame_analysis.py --origin "${origin}" --recon "${recons}"
+## recon_pipeline.py saves one subject per correlation level (high / median / low), and the
+## loop above resamples each to:
+##   original_<level>_correlation_subj_<id>_<type>_32k_fs.L.shape.gii
+##   reconstructed_<level>_correlation_subj_<id>_<type>_32k_fs.L.shape.gii
+## Each original/reconstructed pair is fed to postgame_analysis.py.
 
+postgame_failed=0
+
+for level in high median low; do
+    for origin in "${recon_dir}/original_${level}_correlation_subj_"*"_${type}_32k_fs.L.shape.gii"; do
+
+        # glob matched nothing for this level
+        [[ -f "${origin}" ]] || { echo "No resampled original for level '${level}'; skipping" >&2; continue; }
+
+        recons="${recon_dir}/reconstructed_${origin#${recon_dir}/original_}"
+
+        if [[ ! -f "${recons}" ]]; then
+            echo "Missing reconstruction for $(basename "${origin}"); skipping" >&2
+            postgame_failed=1
+            continue
+        fi
+
+        echo "Postgame analysis: ${level} correlation subject ($(basename "${origin}"))"
+        if ! python3 "${repo_dir}/utils/postgame_analysis.py" --origin "${origin}" --recon "${recons}"; then
+            echo "postgame_analysis.py failed for ${level} correlation subject" >&2
+            postgame_failed=1
+        fi
+    done
 done
 
 echo "Done. Reconstructions in ${recon_dir}"
+
+# non-zero exit if any postgame step failed, so it shows up in sacct
+exit ${postgame_failed}
