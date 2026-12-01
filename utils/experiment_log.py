@@ -154,6 +154,76 @@ def log_experiment(record, log_path=None):
         print(f'WARNING: could not write experiment log to {log_path}: {type(e).__name__}: {e}')
 
 
+def update_experiment(match, updates, log_path=None):
+    '''
+    Add columns to an existing row instead of appending a new one, so post-hoc analysis
+    (e.g. postgame_analysis.py) sits on the row of the run that produced it and the
+    hparams are not repeated.
+
+    match:   fields identifying the row, e.g. {'out_dir': '/abs/path'}. The LAST matching
+             row is updated. If none matches, a new row with match + updates is appended.
+    updates: nested dict, flattened like log_experiment (e.g. {'postgame': {'z_mae': 0.4}}
+             -> column 'postgame.z_mae'). Each top-level key replaces its whole group of
+             columns: old 'postgame.*' values not in this update are cleared.
+
+    Never raises, like log_experiment.
+    '''
+    log_path = _csv_path(log_path or DEFAULT_LOG_PATH)
+    try:
+        match = _flatten(_clean(match))
+        new_values = _flatten(_clean(updates))
+        os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
+        with open(log_path, 'a+', newline='') as f:
+            if fcntl is not None:
+                fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                f.seek(0)
+                reader = csv.DictReader(f)
+                header = list(reader.fieldnames or [])
+                rows = list(reader)
+
+                target = None
+                for row in reversed(rows):
+                    if all(row.get(k) == ('' if v is None else str(v)) for k, v in match.items()):
+                        target = row
+                        break
+
+                if target is None:
+                    action = 'appended (no row matched {})'.format(match)
+                    target = {
+                        'timestamp': datetime.now().isoformat(timespec='seconds'),
+                        'slurm_job_id': os.environ.get('SLURM_JOB_ID'),
+                        'host': socket.gethostname(),
+                    }
+                    target.update(match)
+                    rows.append(target)
+                else:
+                    action = 'updated'
+
+                # each top-level key of `updates` replaces its whole group, so a rerun
+                # does not leave stale columns from the previous attempt
+                for top in updates:
+                    for col in list(target):
+                        if col == str(top) or col.startswith(f'{top}.'):
+                            target[col] = ''
+                target.update(new_values)
+                header += [c for c in target if c not in header]
+
+                f.seek(0)
+                f.truncate()
+                writer = csv.DictWriter(f, fieldnames=header)
+                writer.writeheader()
+                writer.writerows(rows)
+                f.flush()
+                os.fsync(f.fileno())
+            finally:
+                if fcntl is not None:
+                    fcntl.flock(f, fcntl.LOCK_UN)
+        print(f'Experiment record {action} in {log_path}')
+    except Exception as e:  # noqa: BLE001
+        print(f'WARNING: could not update experiment log {log_path}: {type(e).__name__}: {e}')
+
+
 def raise_on_sigterm():
     '''
     SLURM sends SIGTERM when a job hits its time limit or is scancel-ed. By default Python

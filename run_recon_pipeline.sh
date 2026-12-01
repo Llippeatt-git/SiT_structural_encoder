@@ -97,39 +97,14 @@ done
 ###  3. POSTGAME ANALYSIS  ###
 ##############################
 
-## recon_pipeline.py saves one subject per correlation level (high / median / low), and the
-## loop above resamples each to:
-##   original_<level>_correlation_subj_<id>_<type>_32k_fs.L.shape.gii
-##   reconstructed_<level>_correlation_subj_<id>_<type>_32k_fs.L.shape.gii
-## Below, each original/reconstructed pair is fed to postgame_analysis.py.
+## postgame_analysis.py finds the resampled original/reconstructed snapshot pairs in
+## ${recon_dir} itself (high / median / low), adds per-vertex z-scored metrics over the
+## whole test set (from bulk_data/), writes everything to ${recon_dir}/postgame/, and adds
+## postgame.* columns to this run's row in the experiment log.
 
-########################## TODO : streamline this process
-
-postgame_failed=0
-
-for level in high median low; do
-    for origin in "${recon_dir}/original_${level}_correlation_subj_"*"_${type}_32k_fs.L.shape.gii"; do
-
-        # glob matched nothing for this level
-        [[ -f "${origin}" ]] || { echo "No resampled original for level '${level}'; skipping" >&2; continue; }
-
-        recons="${recon_dir}/reconstructed_${origin#${recon_dir}/original_}"
-
-        if [[ ! -f "${recons}" ]]; then
-            echo "Missing reconstruction for $(basename "${origin}"); skipping" >&2
-            postgame_failed=1
-            continue
-        fi
-
-        echo "Postgame analysis: ${level} correlation subject ($(basename "${origin}"))"
-        if ! python3 "${repo_dir}/utils/postgame_analysis.py" --origin "${origin}" --recon "${recons}"; then
-            echo "postgame_analysis.py failed for ${level} correlation subject" >&2
-            postgame_failed=1
-        fi
-    done
-done
+if ! python3 "${repo_dir}/utils/postgame_analysis.py" --recon_dir "${recon_dir}" --config "${param_path}"; then
+    echo "postgame_analysis.py failed; see ${recon_dir}/postgame and the experiment log" >&2
+    exit 1
+fi
 
 echo "Done. Reconstructions in ${recon_dir}"
-
-# non-zero exit if any postgame step failed, so it shows up in sacct
-exit ${postgame_failed}
