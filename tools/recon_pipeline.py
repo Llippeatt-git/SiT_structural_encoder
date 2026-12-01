@@ -561,7 +561,7 @@ def run(config, folder_to_save, run_record=None):
         np.save(f"{specific_recons}/{name}_recon_subj-{subject}-.npy", recon_brain_data)
         np.save(f"{specific_recons}/{name}_delta_subj-{subject}-.npy", delta)
 
-        brain_modifier = f"{name}_correlation_subj-{subject}-"
+        brain_modifier = f"{name}_corr_subj-{subject}-"
         print(f"saving {brain_modifier}...")
 
         display_single_scatter(target_brain_data, recon_brain_data, f"{specific_recons}/{brain_modifier}")

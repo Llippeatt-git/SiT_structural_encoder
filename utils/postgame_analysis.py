@@ -15,21 +15,29 @@ from scipy import stats
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-
+from utils import calculate_correlation
 
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description='run correlation, z-scoring, other stats. metrics in brain space')
+    parser = argparse.ArgumentParser(description='run correlation, z-scoring, other performance metrics in brain space')
     parser.add_argument('--origin', type=str, required=True,
                         help='subject original brain')
     
     parser.add_argument('--recon', type=str, required=True,
                         help='subject reconstructed brain')
     args = parser.parse_args()
-    original = args.origin
-    reconstructed = args.recon
+    origin_path = args.origin
+    reconstructed_path = args.recon
 
-    print(original)
-    print("****************************************")
-    print(reconstructed)
+    origin_data = list(nib.load(origin_path).agg_data())
+    recon_data = list(nib.load(reconstructed_path).agg_data())
+
+    ## correlation
+    r = stats.pearsonr(origin_data, recon_data).statistic
+    print(r)
+
+    mae = np.nanmean(np.abs(origin_data - recon_data))
+    print(mae)
+
+    

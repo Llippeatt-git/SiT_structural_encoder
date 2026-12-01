@@ -101,7 +101,9 @@ done
 ## loop above resamples each to:
 ##   original_<level>_correlation_subj_<id>_<type>_32k_fs.L.shape.gii
 ##   reconstructed_<level>_correlation_subj_<id>_<type>_32k_fs.L.shape.gii
-## Each original/reconstructed pair is fed to postgame_analysis.py.
+## Below, each original/reconstructed pair is fed to postgame_analysis.py.
+
+########################## TODO : streamline this process
 
 postgame_failed=0
 

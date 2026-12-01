@@ -22,7 +22,7 @@ param_path="${repo_dir}/config/hparams_recon.yml"
 recons_root="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/recons"
 
 # one folder per job, so reruns never overwrite each other (out_dir is also in the experiment log)
-recon_dir="${recons_root}/$(date +%Y-%m-%d-%H%M%S)_job${SLURM_JOB_ID:-local}"
+recon_dir="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/recons/2026-12-01-111634_job8428303"
 
 ##############################
 ###  3. POSTGAME ANALYSIS  ###
@@ -36,9 +36,9 @@ recon_dir="${recons_root}/$(date +%Y-%m-%d-%H%M%S)_job${SLURM_JOB_ID:-local}"
 
 postgame_failed=0
 
+type="corrThickness"
 for level in high median low; do
     for origin in "${recon_dir}/original_${level}_correlation_subj_"*"_${type}_32k_fs.L.shape.gii"; do
-
         # glob matched nothing for this level
         [[ -f "${origin}" ]] || { echo "No resampled original for level '${level}'; skipping" >&2; continue; }
 
