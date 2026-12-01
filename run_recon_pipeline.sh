@@ -20,6 +20,7 @@ repo_dir="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structur
 ## user specified
 param_path="${repo_dir}/config/hparams_recon.yml"
 recons_root="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/recons"
+
 # one folder per job, so reruns never overwrite each other (out_dir is also in the experiment log)
 recon_dir="${recons_root}/$(date +%Y-%m-%d-%H%M%S)_job${SLURM_JOB_ID:-local}"
 
@@ -54,6 +55,9 @@ mkdir -p "${ico_store}" "${surfaces}"
 
 module load workbench
 
+
+ids_list=()
+
 for file in "${recon_dir}"/*; do
 
     # skip folders (bulk_data, recons_snapshot, original_icos, surfaces)
@@ -68,6 +72,8 @@ for file in "${recon_dir}"/*; do
     id="${id%%-*}"
 
     if [[ "${id}" =~ ^[0-9]+$ ]]; then
+        ids_list+=("${id}")
+
         echo "Resampling ${full_sphere} (subject ${id})"
         to_sphere_L="${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii"
 
@@ -88,6 +94,14 @@ for file in "${recon_dir}"/*; do
         cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.midthickness.32k_fs_LR.surf.gii" "${surfaces}"
         cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.inflated.32k_fs_LR.surf.gii" "${surfaces}"
     fi
+
+done
+
+for id_ in $ids_list; do 
+    origin="${recon_dir}/original_{high_medium_or_low}_correlation_subj_${id_}_${type}_32k_fs.L.shape.gii"
+    recons="${recon_dir}/reconstructed_{high_medium_or_low}_correlation_subj_${id_}_${type}_32k_fs.L.shape.gii"
+
+    python3 ../utils/postgame_analysis.py --origin "${origin}" --recon "${recons}"
 
 done
 

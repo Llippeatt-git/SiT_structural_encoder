@@ -1,22 +1,6 @@
 # -*- coding: utf-8 -*-
-# @Author: Simon Dahan
+# derived from code created by Simon Dahan, on Fri Oct 01 2021
 #
-# Created on Fri Oct 01 2021
-#
-# by Simon Dahan @SD3004
-#
-# Copyright (c) 2021 MeTrICS Lab
-#
-
-
-'''
-This file implements the training procedure to train a SiT/MS-SiT model.
-Models can be trained for two tasks:
-    - age at scan prediction
-    - birth age prediction
-
-Pretrained ImageNet models are downloaded from the Timm library. 
-'''
 
 import os
 import argparse

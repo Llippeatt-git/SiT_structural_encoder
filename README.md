@@ -19,7 +19,7 @@ SiT_structural_encoder/
 ├── models/
 │   └── sit_recon_encoder.py              # SiT encoder + transformer decoder (autoencoder)
 ├── tools/
-│   └── reconstruction_pipeline_v2.py     # Main training / validation / test script
+│   └── model_train_recon.py     # Main training / validation / test script
 ├── utils/
 │   ├── brain_ico_downsample_and_save_raw.ipynb  # Builds patched train/val/test .npy arrays from ico6 GIFTIs
 │   ├── utils.py                          # Dataloaders, demeaning, per-subject correlation, GIFTI + scatter helpers
@@ -35,7 +35,7 @@ SiT_structural_encoder/
 │   ├── img_indices_40962.npy, img_weights_40962.npy
 │   └── metric_resample.py, metric_resample_labels.py  # Sphere resampling helpers (not used by the active pipeline)
 ├── experiment_log.csv                    # Created on first run: one CSV row per train/test run (see utils/experiment_log.py)
-├── launchpad.sh                          # SLURM: launches reconstruction_pipeline_v2.py
+├── launchpad.sh                          # SLURM: launches model_train_recon.py
 ├── requirements.txt
 ├── weekly_log.md                         # Development log
 └── README.md                             # Original upstream SiT README
@@ -67,7 +67,7 @@ The active code also imports these packages, which are **not** in `requirements.
 | --- | --- |
 | `torch` | everywhere |
 | `numpy` | everywhere |
-| `scipy` | `utils/utils.py` (`stats.pearsonr(..., axis=1)`), `tools/reconstruction_pipeline_v2.py` |
+| `scipy` | `utils/utils.py` (`stats.pearsonr(..., axis=1)`), `tools/model_train_recon.py` |
 | `matplotlib`, `seaborn` | `utils/utils.py` |
 | `scikit-learn` | `brain_ico_downsample_and_save_raw.ipynb` (`train_test_split`) |
 
@@ -101,7 +101,7 @@ ico6 .shape.gii per subject
         │  utils/brain_ico_downsample_and_save_raw.ipynb
         ▼
 {train,validation,test}_L_{data,labels,subjects}.npy   (data: [B, 1, 320, 153])
-        │  tools/reconstruction_pipeline_v2.py   (via launchpad.sh)
+        │  tools/model_train_recon.py   (via launchpad.sh)
         ▼
 <logs>/<date>-epoch_..-LR_..-dims_..-optim_../  best_model.pth, model_final.pth, hparams.yml, tensorboard events
         │  utils/reinflate_recon.sh  →  utils/recon_save_as_gifti.py
@@ -136,7 +136,7 @@ sbatch launchpad.sh
 This `cd`s into `tools/` and runs:
 
 ```bash
-python3 ./reconstruction_pipeline_v2.py --config ../config/hparams_recon.yml
+python3 ./model_train_recon.py --config ../config/hparams_recon.yml
 ```
 
 Run it from `tools/`: the script adds `./` and `../` to `sys.path` to import `models.` and `utils.`. `--config` defaults to `../config/hparams_recon.yml`.
@@ -185,7 +185,7 @@ This saves the chosen test subject at three stages (raw, per-subject normalized,
 - **`forward(x)`:** `decode(encode(x))`.
 - With the default config (`dim 192`, `depth 12`, `dec_depth 4`, `heads 6`, `latent_dim 768`, ico2 grid), the input is `[B, 1, 320, 153]` and the latent is 768-d.
 
-### `tools/reconstruction_pipeline_v2.py`
+### `tools/model_train_recon.py`
 - **Purpose:** trains, validates and tests the autoencoder on reconstruction (target = input).
 - **Inputs:** `--config` YAML. Data comes from `get_dataloaders()` in `utils/utils.py`.
 - **Loss:** `mse` or `l1` (`training.loss`). **Optimisers:** `Adam`, `AdamW`, `SGD`.
@@ -216,7 +216,7 @@ This saves the chosen test subject at three stages (raw, per-subject normalized,
 ## Supporting files (skimmed)
 
 - **`utils/utils.py`:** `demean()` (per-subject z-score, then subtract the train vertex-wise mean; **currently commented out** in `get_dataloaders`), `get_dataloaders()`, `calculate_correlation()`, `save_gifti()`, `save_reconstruction_mae_test()`, `display_single_scatter()`.
-- **`utils/experiment_log.py`:** appends one CSV row per run of `reconstruction_pipeline_v2.py` (`run_type: train`) or `recon_save_as_gifti.py` (`run_type: test_export`) to `experiment_log.csv` at the repo root (override with `logging.experiment_log`). Each record holds the timestamp, SLURM job ID, status (`completed` / `failed` / `interrupted`), error, duration, run folder, key hyperparameters and metrics. Failed and timed-out runs are logged too. Nested fields become dotted columns (`hparams.LR`, `metrics.*`). Load with `pd.read_csv('experiment_log.csv')`.
+- **`utils/experiment_log.py`:** appends one CSV row per run of `model_train_recon.py` (`run_type: train`) or `recon_save_as_gifti.py` (`run_type: test_export`) to `experiment_log.csv` at the repo root (override with `logging.experiment_log`). Each record holds the timestamp, SLURM job ID, status (`completed` / `failed` / `interrupted`), error, duration, run folder, key hyperparameters and metrics. Failed and timed-out runs are logged too. Nested fields become dotted columns (`hparams.LR`, `metrics.*`). Load with `pd.read_csv('experiment_log.csv')`.
 - **`utils/demean_pipeline.py` / `utils/demeaning_snapshot.sh`:** see "Optional" above.
 - **`surfaces/metric_resample*.py`:** sphere resampling helpers from the upstream repo. The priority files don't import them.
 
@@ -236,7 +236,7 @@ TODO: record the current best run (run folder, config, val/test MAE and correlat
 ## Known limitations
 
 - **Left hemisphere only**, 1 channel. Right-hemisphere code is commented out.
-- **Hard-coded cluster paths.** `reconstruction_pipeline_v2.py` ignores `config['data']['path_to_workdir']` and uses a hard-coded `data_path`. `recon_save_as_gifti.py`, `utils.save_reconstruction_mae_test`, `demean_pipeline.py` and the notebook do the same.
+- **Hard-coded cluster paths.** `model_train_recon.py` ignores `config['data']['path_to_workdir']` and uses a hard-coded `data_path`. `recon_save_as_gifti.py`, `utils.save_reconstruction_mae_test`, `demean_pipeline.py` and the notebook do the same.
 - **The non-seeded split** in the notebook means the train/val/test arrays can't be reproduced exactly.
 - **Demeaning is off.** `config.training.demeaned: True` isn't read anywhere, and the `demean(...)` call in `get_dataloaders` is commented out.
 - `get_dataloaders` uses `num_workers=16`, but `launchpad.sh` requests only 8 CPUs, on a CPU partition (`tier2_cpu`) with no GPU.
