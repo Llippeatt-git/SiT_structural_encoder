@@ -13,8 +13,7 @@ cd /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_enco
 param_path="../config/hparams_recon.yml"
 
 
-python3 ./reconstruction_pipeline_v2.py --config "${param_path}"
+python3 ./model_train_recon.py --config "${param_path}"
 
-done
 
 # bash chpc_resample_sphere_fs_space.sh # if you are running this, itll take like 7 hours for ABCD (N>8,000). but only about 1GB max.

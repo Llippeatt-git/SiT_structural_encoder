@@ -177,14 +177,14 @@ if __name__ == "__main__":
     with open(config_path) as f:
         config = yaml.safe_load(f)
 
-    # One record per run goes to experiment_log.jsonl, including failed/killed runs.
+    # One record per run goes to experiment_log.csv, including failed/killed runs.
     run_record = {
         'run_type': 'test_export',
         'status': 'running',
-        'model_dir': os.path.abspath(model_path),
-        'out_dir': os.path.abspath(out_dir),
         'hparams': hparam_summary(config),
         'metrics': {},
+        'model_dir': os.path.abspath(model_path),
+        'out_dir': os.path.abspath(out_dir),
     }
     raise_on_sigterm()
     start = time.time()

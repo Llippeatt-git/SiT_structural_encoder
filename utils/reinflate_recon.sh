@@ -37,6 +37,11 @@ if ! test -e "${ico_store}"; then
         mkdir "${ico_store}"
     fi
 
+surfaces="${recon_dir}/surfaces"
+if ! test -e "${surfaces}"; then
+        mkdir "${surfaces}"
+    fi
+
 
 ## root to pull shape data from
 module load workbench
@@ -70,12 +75,9 @@ for file in "${recon_dir}"/*; do
 
 
 
-        ## want a more inflated surface
-        ## TODO #####################################################################################
-
-        cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii" "${recon_dir}"
-        cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.midthickness.32k_fs_LR.surf.gii" "${recon_dir}"
-        cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.inflated.32k_fs_LR.surf.gii" "${recon_dir}"
+        cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii" "${surfaces}"
+        cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.midthickness.32k_fs_LR.surf.gii" "${surfaces}"
+        cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.inflated.32k_fs_LR.surf.gii" "${surfaces}"
 
     fi
 

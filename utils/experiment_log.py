@@ -2,18 +2,24 @@
 Persistent experiment log.
 
 Every training run (reconstruction_pipeline_v2.py) and every test/export run
-(recon_save_as_gifti.py) appends ONE JSON object per line to experiment_log.jsonl.
-Records are appended even when a run crashes or is killed by SLURM (status is then
+(recon_save_as_gifti.py) appends ONE row to experiment_log.csv.
+Rows are appended even when a run crashes or is killed by SLURM (status is then
 "failed" or "interrupted"), so the log shows every attempt, not only successes.
 
-Default location: /ceph/chpc/shared/janine_bijsterbosch/lucas_scratch/experiment_log.jsonl. Override with
-`logging.experiment_log: /some/path.jsonl` in the config.
+Nested record fields are flattened into dotted column names (e.g. `hparams.LR`,
+`metrics.val_loss`). When a run adds a column that the file does not have yet, the
+file is rewritten with the wider header; older rows get empty cells for it.
+
+Default location: experiment_log.csv at the repo root. Override with
+`logging.experiment_log: /some/path.csv` in the config (a .json/.jsonl path from an
+older config is switched to .csv automatically).
 
 Read it back with:
     import pandas as pd
-    df = pd.json_normalize(pd.read_json('experiment_log.jsonl', lines=True).to_dict('records'))
+    df = pd.read_csv('experiment_log.csv')
 '''
 
+import csv
 import json
 import math
 import os
@@ -22,16 +28,16 @@ import socket
 from datetime import datetime
 
 try:
-    import fcntl  # POSIX only; used to stop concurrent SLURM jobs interleaving lines
+    import fcntl  # POSIX only; used to stop concurrent SLURM jobs interleaving rows
 except ImportError:
     fcntl = None
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_LOG_PATH = os.path.join(REPO_ROOT, 'experiment_log.jsonl')
+DEFAULT_LOG_PATH = os.path.join(REPO_ROOT, 'experiment_log.csv')
 
 
 def _clean(value):
-    '''Make numpy/torch scalars and NaN/inf JSON-safe (NaN -> null, which is valid JSON).'''
+    '''Make numpy/torch scalars plain Python values and NaN/inf -> None (empty CSV cell).'''
     if isinstance(value, dict):
         return {str(k): _clean(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
@@ -61,7 +67,6 @@ def hparam_summary(config):
         'loss': tr.get('loss'),
         'seed': tr.get('seed'),
         'grad_clip': tr.get('grad_clip'),
-        'demeaned_flag': tr.get('demeaned'),  # NB: not currently applied in get_dataloaders
         'optimiser': optimiser,
         'weight_decay': (config.get(optimiser, {}) or {}).get('weight_decay') if optimiser else None,
         'scheduler': sched.get('name'),
@@ -81,12 +86,31 @@ def hparam_summary(config):
     }
 
 
+def _flatten(record, prefix=''):
+    '''{'hparams': {'LR': 1e-4}} -> {'hparams.LR': 1e-4}. Lists are stored as JSON text.'''
+    flat = {}
+    for key, value in record.items():
+        name = f'{prefix}{key}'
+        if isinstance(value, dict):
+            flat.update(_flatten(value, prefix=f'{name}.'))
+        elif isinstance(value, list):
+            flat[name] = json.dumps(value)
+        else:
+            flat[name] = value
+    return flat
+
+
+def _csv_path(log_path):
+    root, ext = os.path.splitext(log_path)
+    return root + '.csv' if ext.lower() in ('.json', '.jsonl') else log_path
+
+
 def log_experiment(record, log_path=None):
     '''
-    Append one record as a single JSON line. Never raises: a logging failure must not
+    Append one record as a CSV row. Never raises: a logging failure must not
     hide the real result or error of the run, so problems are only printed.
     '''
-    log_path = log_path or DEFAULT_LOG_PATH
+    log_path = _csv_path(log_path or DEFAULT_LOG_PATH)
     full = {
         'timestamp': datetime.now().isoformat(timespec='seconds'),
         'slurm_job_id': os.environ.get('SLURM_JOB_ID'),
@@ -95,13 +119,31 @@ def log_experiment(record, log_path=None):
     full.update(record)
 
     try:
-        line = json.dumps(_clean(full), allow_nan=False) + '\n'
+        row = _flatten(_clean(full))
         os.makedirs(os.path.dirname(os.path.abspath(log_path)), exist_ok=True)
-        with open(log_path, 'a') as f:
+        with open(log_path, 'a+', newline='') as f:
             if fcntl is not None:
                 fcntl.flock(f, fcntl.LOCK_EX)
             try:
-                f.write(line)
+                f.seek(0)
+                reader = csv.DictReader(f)
+                header = list(reader.fieldnames or [])
+                new_cols = [c for c in row if c not in header]
+                if header and new_cols:
+                    # Widen the file: rewrite every existing row under the new header.
+                    old_rows = list(reader)
+                    header += new_cols
+                    f.seek(0)
+                    f.truncate()
+                    writer = csv.DictWriter(f, fieldnames=header)
+                    writer.writeheader()
+                    writer.writerows(old_rows)
+                else:
+                    header = header or list(row)
+                    writer = csv.DictWriter(f, fieldnames=header)
+                    if f.tell() == 0 or os.fstat(f.fileno()).st_size == 0:
+                        writer.writeheader()
+                writer.writerow(row)
                 f.flush()
                 os.fsync(f.fileno())
             finally:

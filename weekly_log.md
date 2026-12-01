@@ -10,7 +10,7 @@ High-level development log.
 - [1 Nov – 7 Nov 2026: Starting visualization](#1-nov--7-nov-2026-starting-visualization)
 - [8 Nov – 14 Nov 2026: Demeaning & taking point](#8-nov--14-nov-2026-demeaning--taking-point)
 - [19 Nov - 20 Nov 2026: Readability and Organization](#19-nov---20-nov-2026-readability-and-organization)
-
+- [23 Nov - 25 Nov 2026: Finetuning & misc. pipeline utilities](#23-nov---25-nov-2026-finetuning--misc-pipeline-utilities)
 
 
 
@@ -39,13 +39,13 @@ High-level development log.
 - Reverted the training pipeline for reconstruction.
   - Loss function: MSE
   - Performance metric: MAE
-- Saved a copy of the training pipeline as `reconstruction_pipeline_v2.py`.
+- Saved a copy of the training pipeline as `model_train_recon.py`.
 - Tested/debugged the naive reconstruction pipeline and obtained **MAE ~0.3** using AdamW and default settings (pulled from Dahan).
 
 ## 25 Oct – 31 Oct 2026: More reconstruction
 
 - Implemented family-based splitting in `brain_ico_downsample_and_save_raw.ipynb`, so twins/siblings are always put in the same bin.
-- Implemented subject-wise correlation in `reconstruction_pipeline_v2` as a more interpretable metric for success.
+- Implemented subject-wise correlation in `model_train_recon` as a more interpretable metric for success.
 - Retest shows **~0.92 correlation** between reconstructions and targets (same hyperparameters as the previous week).
 - Began work on a visualization pipeline, taking reconstruction data and formatting/resampling it into an icosphere that can be displayed in Workbench.
 
@@ -72,14 +72,15 @@ High-level development log.
 ## 19 Nov - 20 Nov 2026: readability and organization
 
 - renamed legacy code (from Dahan fork), making it clear which files we are actively working with and which we are just keeping in case they might prove useful
-- streamlined `reconstruction_pipeline_v2.py`, making config a parser prompt so we can change it from batch file, not the code 
-- added in-file documentation to `brain_ico_downsample_and_save_raw`, `reconstruction_pipeline_v2`, `recon_save_as_gifti`, and `utils`
+- streamlined `model_train_recon.py`, making config a parser prompt so we can change it from batch file, not the code 
+- added in-file documentation to `brain_ico_downsample_and_save_raw`, `model_train_recon`, `recon_save_as_gifti`, and `utils`
 - updated `README.md` 
 
-## 23 Nov - 25 Nov 2026: finetuning
+## 23 Nov - 25 Nov 2026: Finetuning & misc. pipeline utilities
 
 - added LR warmup, cosine scheduling, and gradient clipping to reconstruction pipeline.
-- 
+- created `experimental_log.py`, to cover automatic test parameter/output recording to `experimental_log.csv`
+- created `recon_pipeline` as a new file which engages both model training of `model_train_recon` and `recon_save_as_gifti` as a single file
 
 
 ---
@@ -91,10 +92,11 @@ High-level development log.
 | `sex_encoder.py` | SiT training pipeline for sex prediction |
 | `brain_ico_downsample_and_save_raw.ipynb` | Converts HCP-YA data to icospheres and creates train/test/val splits |
 | `sit_recon_encoder.py` | Encoder with decoder attached (in `tools`) |
-| `reconstruction_pipeline_v2.py` | Reconstruction training pipeline (MSE / MAE / correlation) |
+| `model_train_recon.py` | Reconstruction training pipeline (MSE / MAE / correlation) |
 | `recon_save_as_gifti.py` | Saves lowest, highest, and median correlation reconstructions as ico6 files |
 | `Reinflate_recon.sh` | Adds structure so outputs display on an ico6 surface in Workbench |
 | `recon-TESTING.ipynb` | Tests confirming the model learned the mean |
 | `utils.py` | Shared helpers (dataloaders, correlation, scatterplot, etc.) |
 | `Demeaning_pipeline.py` | Applies demeaning steps to a single subject and saves a CIFTI |
 | `Demeaning_snapshot.sh` | Adds structure, resamples to brain structure, and stores the result |
+| `experimental_log.py` | records key metrics for each train/test trial in a local file

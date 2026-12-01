@@ -35,35 +35,23 @@ import torch.optim as optim
 import numpy as np
 import pandas as pd
 
+from einops.layers.torch import Rearrange
+from einops import rearrange
+
 from models.sit_recon_encoder import SiT
 
 from torch.utils.tensorboard import SummaryWriter
 from scipy.stats import pearsonr
 
-from utils.utils import get_dataloaders, calculate_correlation
+from utils.utils import get_dataloaders, calculate_correlation, individual_correlation, save_reconstruction_mae_test, display_single_scatter
 from utils.experiment_log import (log_experiment, hparam_summary,
                                   raise_on_sigterm, status_from_exception)
 
 
-def individual_correlation(targets, preds, group_mean):
-    '''
-    Per-subject Pearson r after subtracting the train vertex-wise mean from BOTH
-    target and prediction. Unlike the raw correlation, this is ~0 for a model that
-    only outputs the group mean, so it measures whether individual differences
-    (what the latent needs to carry for cross-modal translation) are reconstructed.
-    
-    ~ got from claude
-    
-    '''
-    t = [x - group_mean for x in targets]
-    p = [x - group_mean for x in preds]
-    return np.nanmean(calculate_correlation(t, p))
-
-
-def train(config, run_record=None):
+def run(config, folder_to_save, run_record=None):
     '''
     run_record: dict filled in as training progresses (run dir, metrics). The caller
-    appends it to experiment_log.jsonl, so partial results survive a crash or timeout.
+    appends it to experiment_log.csv, so partial results survive a crash or timeout.
     '''
     if run_record is None:
         run_record = {}
@@ -124,7 +112,7 @@ def train(config, run_record=None):
     data_path = config['data']['path_to_workdir']
     train_loader, val_loader, test_loader = get_dataloaders(data_path, config)
 
-    # Train vertex-wise mean [1, C, N, V]: the "group mean" a collapsed model would output.
+    # Train vertex-wise mean [1, C, N, V]: "group mean" a collapsed model would output.
     group_mean = train_loader.dataset.tensors[0].mean(dim=0, keepdim=True).numpy()
     val_inputs = val_loader.dataset.tensors[0].numpy()
     baseline_val_mae = np.mean(np.abs(val_inputs - group_mean))
@@ -156,7 +144,6 @@ def train(config, run_record=None):
     if not os.path.exists(folder_to_save_model):
         os.mkdir(folder_to_save_model)
         print('Creating folder: {}'.format(folder_to_save_model))
-
 
     
     run_record['run_dir'] = folder_to_save_model
@@ -451,6 +438,15 @@ def train(config, run_record=None):
     )
 
     ##############################
+    ####  TEST PREPROCESSING  ####
+    ##############################
+
+    bulk_data_folder = f"{folder_to_save}/bulk_data"
+    if not os.path.exists(bulk_data_folder):
+        os.mkdir(bulk_data_folder)
+        print('Creating folder: {}'.format(bulk_data_folder))
+
+    ##############################
     ######     TESTING      ######
     ##############################
 
@@ -490,63 +486,141 @@ def train(config, run_record=None):
 
         test_targets_ = []
         test_preds_ = []
+        test_subjects_ = []
 
         for data in test_loader:
 
-            inputs, labels, _ = data[0].to(device).float(), data[1].to(device).float(), data[2].to(device).float()
+            inputs, _, subjects = data[0].to(device).float(), data[1].to(device).float(), data[2].to(device).int()
 
             outputs = test_model(inputs)
 
             test_targets_.append(inputs.cpu().numpy())
             test_preds_.append(outputs.cpu().detach().numpy())
+            test_subjects_.append(subjects.cpu().numpy())
 
-        test_mae = np.mean(np.abs(np.concatenate(test_targets_)- np.concatenate(test_preds_)))
+    ##############################
+    ###  TEST POSTPROCESSING   ###
+    ##############################
+
+    t = np.concatenate(test_targets_)
+    p = np.concatenate(test_preds_)
+    s = np.concatenate(test_subjects_)
+
+    np.save(f"{bulk_data_folder}/targets_data.npy", t)
+    np.save(f"{bulk_data_folder}/predicted_data.npy", p)
+    np.save(f"{bulk_data_folder}/subjects_data.npy", s)
+
+    test_mae = np.mean(np.abs(t - p))
 
 
-        ## correlation code
-        test_corr = np.nanmean(calculate_correlation(test_targets_, test_preds_))
-        test_corr_ind = individual_correlation(test_targets_, test_preds_, group_mean)
+    test_corr = calculate_correlation(test_targets_, test_preds_)
 
-        print('| TESTING RESULTS | MAE - {:.4f} | Corr - {:.4f} | Indiv corr - {:.4f}'.format(test_mae, test_corr, test_corr_ind))
+    test_corr_ind = calculate_correlation([x - group_mean for x in test_targets_],
+                                            [x - group_mean for x in test_preds_])
 
-        config['results']['test_accuracy'] = float(test_mae)
-        config['results']['test_correlation'] = float(test_corr)
-        config['results']['test_individual_correlation'] = float(test_corr_ind)
 
-        metrics['test_mae'] = float(test_mae)
-        metrics['test_corr'] = float(test_corr)
-        metrics['test_corr_individual'] = float(test_corr_ind)
+    # test_corr / test_corr_ind are per-subject arrays; report their means
+    print('| TESTING RESULTS | MAE - {:.4f} | Corr - {:.4f} | Indiv corr - {:.4f}'.format(
+        test_mae, np.nanmean(test_corr), np.nanmean(test_corr_ind)))
 
-        with open(os.path.join(folder_to_save_model,'hparams.yml'), 'w') as yaml_file:
-            yaml.dump(config, yaml_file)
+    config['results']['test_accuracy'] = float(test_mae)
+    config['results']['test_correlation'] = float(np.nanmean(test_corr))
+    config['results']['test_individual_correlation'] = float(np.nanmean(test_corr_ind))
+    
+    with open(os.path.join(folder_to_save_model,'hparams.yml'), 'w') as yaml_file:
+        yaml.dump(config, yaml_file)
+
+
+
+
+    metrics['n_test'] = int(len(test_corr))
+    metrics['test_mae'] = float(test_mae)
+    metrics['test_corr_mean'] = float(np.nanmean(test_corr))
+    metrics['test_corr_median'] = float(np.nanmedian(test_corr))
+    metrics['test_corr_min'] = float(np.nanmin(test_corr))
+    metrics['test_corr_max'] = float(np.nanmax(test_corr))
+    metrics['test_corr_individual'] = float(np.nanmean(test_corr_ind))
+
+    df = pd.DataFrame({'subject': np.arange(len(test_corr)), 'corr': test_corr})
+    df.to_csv(f'{bulk_data_folder}/subject_correlations.csv', index=False)
+
+    # once we have the correlations dataframe, sort by correlation so we can identify highest/lowest/median
+    df_sorted = df.sort_values('corr')
+
+
+
+    ## create new folders for better organization
+    specific_recons = f"{folder_to_save}/recons_snapshot"
+    if not os.path.exists(specific_recons):
+        os.mkdir(specific_recons)
+        print('Creating folder: {}'.format(specific_recons))
+    
+
+    # metadata list of tuples, stores the indicator (for naming purposes) and the associated index
+    metadata = [("high", -1), ("median", int(len(df)/2)), ("low", 0)]
+    for name, i in metadata:
+
+        idx = int(df_sorted.iloc[i].subject)
+        corr_value = float(df_sorted.iloc[i]['corr'])
+        print(f"{name} correlation {corr_value}, found at id {idx}")
+    
+        target_brain_data = t[idx]
+        recon_brain_data = p[idx]
+        delta = target_brain_data - recon_brain_data
+
+        subject = s[idx][0]
+        print(subject)
+        metrics[f'{name}_subject'] = int(subject)
+        metrics[f'{name}_corr'] = corr_value
+
+        np.save(f"{specific_recons}/{name}_target_subj-{subject}-.npy", target_brain_data)
+        np.save(f"{specific_recons}/{name}_recon_subj-{subject}-.npy", recon_brain_data)
+        np.save(f"{specific_recons}/{name}_delta_subj-{subject}-.npy", delta)
+
+        brain_modifier = f"{name}_correlation_subj-{subject}-"
+        print(f"saving {brain_modifier}...")
+
+        display_single_scatter(target_brain_data, recon_brain_data, f"{specific_recons}/{brain_modifier}")
+        save_reconstruction_mae_test(folder_to_save, recon_brain_data, target_brain_data, delta, config, brain_modifier)
 
 
 if __name__ == '__main__':
 
-    parser = argparse.ArgumentParser(description='SiT_structural_encoder')
 
+    parser = argparse.ArgumentParser(description='E2E reconstruction pipeline')
+    parser.add_argument('--out_dir', type=str, required=True,
+                        help='folder to write the .shape.gii files into')
+    
+    
     parser.add_argument('--config', type=str, default='../config/hparams_recon.yml',
                         help='path where the configs are stored')
     
+
     args = parser.parse_args()
+    out_dir = args.out_dir
     config_file = args.config
-    
+
+    # create the output folder up front, so a bad path fails before training rather than after
+    os.makedirs(out_dir, exist_ok=True)
+
     with open(config_file) as f:
         config = yaml.safe_load(f)
           
-    # One record per run goes to experiment_log.jsonl, including failed/killed runs.
+
+          
+    # One record per run goes to experiment_log.csv, including failed/killed runs.
     run_record = {
-        'run_type': 'train',
         'status': 'running',
-        'config_file': os.path.abspath(config_file),
-        'run_dir': None,
         'hparams': hparam_summary(config),
         'metrics': {},
+        'config_file': os.path.abspath(config_file),
+        'out_dir': os.path.abspath(out_dir),
+        'run_dir': None,
     }
     raise_on_sigterm()
     start = time.time()
     try:
-        train(config, run_record)
+        run(config, out_dir, run_record)
         run_record['status'] = 'completed'
     except BaseException as e:
         run_record['status'] = status_from_exception(e)

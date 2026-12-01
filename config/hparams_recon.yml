@@ -15,7 +15,7 @@ data:
 logging:
   folder_to_save_model: /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT
   folder_to_save_recons: /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/recons
-  experiment_log: /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder/experiment_log.jsonl
+  experiment_log: /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder/experiment_log.csv
 
 training:
   LR: 0.0001
@@ -24,7 +24,6 @@ training:
   epochs: 100
   gpu: 0
   loss: mse #mse, l1
-  demeaned: True
   val_epoch: 2
   init_weights: False
   seed: 42

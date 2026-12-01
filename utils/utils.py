@@ -131,6 +131,21 @@ def calculate_correlation(target, predicted):
     return r
 
 
+def individual_correlation(targets, preds, group_mean):
+    '''
+    Per-subject Pearson r after subtracting the train vertex-wise mean from BOTH
+    target and prediction. Unlike the raw correlation, this is ~0 for a model that
+    only outputs the group mean, so it measures whether individual differences
+    (what the latent needs to carry for cross-modal translation) are reconstructed.
+    
+    ~ got from claude
+    
+    '''
+    t = [x - group_mean for x in targets]
+    p = [x - group_mean for x in preds]
+    return np.nanmean(calculate_correlation(t, p))
+
+
 ##############################
 ### POST-TRAINING ############
 ##############################
