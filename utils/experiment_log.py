@@ -20,6 +20,7 @@ Read it back with:
 '''
 
 import csv
+import io
 import json
 import math
 import os
@@ -105,6 +106,18 @@ def _csv_path(log_path):
     return root + '.csv' if ext.lower() in ('.json', '.jsonl') else log_path
 
 
+def _read_log(f):
+    '''
+    Read the whole (locked) log into memory and parse it from there. csv must not iterate
+    over `f` itself: iterating a text file with next() disables f.tell() until EOF, which
+    raised "OSError: telling position disabled by next() call".
+    '''
+    f.seek(0)
+    reader = csv.DictReader(io.StringIO(f.read(), newline=''))
+    header = list(reader.fieldnames or [])
+    return header, list(reader)
+
+
 def log_experiment(record, log_path=None):
     '''
     Append one record as a CSV row. Never raises: a logging failure must not
@@ -125,24 +138,26 @@ def log_experiment(record, log_path=None):
             if fcntl is not None:
                 fcntl.flock(f, fcntl.LOCK_EX)
             try:
-                f.seek(0)
-                reader = csv.DictReader(f)
-                header = list(reader.fieldnames or [])
+                header, old_rows = _read_log(f)
                 new_cols = [c for c in row if c not in header]
                 if header and new_cols:
                     # Widen the file: rewrite every existing row under the new header.
-                    old_rows = list(reader)
                     header += new_cols
                     f.seek(0)
                     f.truncate()
                     writer = csv.DictWriter(f, fieldnames=header)
                     writer.writeheader()
                     writer.writerows(old_rows)
-                else:
-                    header = header or list(row)
+                elif not header:
+                    # empty (or header-less) file: start it with this record's columns
+                    header = list(row)
+                    f.seek(0)
+                    f.truncate()
                     writer = csv.DictWriter(f, fieldnames=header)
-                    if f.tell() == 0 or os.fstat(f.fileno()).st_size == 0:
-                        writer.writeheader()
+                    writer.writeheader()
+                else:
+                    # same columns: plain append ('a+' writes always go to the end)
+                    writer = csv.DictWriter(f, fieldnames=header)
                 writer.writerow(row)
                 f.flush()
                 os.fsync(f.fileno())
@@ -177,10 +192,7 @@ def update_experiment(match, updates, log_path=None):
             if fcntl is not None:
                 fcntl.flock(f, fcntl.LOCK_EX)
             try:
-                f.seek(0)
-                reader = csv.DictReader(f)
-                header = list(reader.fieldnames or [])
-                rows = list(reader)
+                header, rows = _read_log(f)
 
                 target = None
                 for row in reversed(rows):
