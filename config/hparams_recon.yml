@@ -21,7 +21,7 @@ training:
   LR: 0.0001
   bs: 32
   bs_val: 1 #always 1
-  epochs: 100
+  epochs: 20
   gpu: 0
   loss: mse #mse, l1
   val_epoch: 2

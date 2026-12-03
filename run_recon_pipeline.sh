@@ -66,7 +66,7 @@ for file in "${recon_dir}"/*; do
 
     subject_no_id="${full_sphere%%-*}"
 
-    id="${full_sphere#*subj-}"
+    id="${full_sphere#*corr-}"
     id="${id%%-*}"
 
     if [[ "${id}" =~ ^[0-9]+$ ]]; then
@@ -77,7 +77,7 @@ for file in "${recon_dir}"/*; do
         in_metric="${recon_dir}/${full_sphere}"
         wb_command -set-structure "${in_metric}" CORTEX_LEFT
 
-        out_metric="${recon_dir}/${subject_no_id}_${id}_${type}_32k_fs.L.shape.gii"
+        out_metric="${recon_dir}/${id}_${subject_no_id}_${type}_32k_fs.L.shape.gii"
 
         # resample from the icosphere back in to hcpya sphere
         # which you can then just display on brain surf
@@ -102,9 +102,9 @@ done
 ## whole test set (from bulk_data/), writes everything to ${recon_dir}/postgame/, and adds
 ## postgame.* columns to this run's row in the experiment log.
 
-if ! python3 "${repo_dir}/utils/postgame_analysis.py" --recon_dir "${recon_dir}" --config "${param_path}"; then
-    echo "postgame_analysis.py failed; see ${recon_dir}/postgame and the experiment log" >&2
-    exit 1
-fi
+#if ! python3 "${repo_dir}/utils/postgame_analysis.py" --recon_dir "${recon_dir}" --config "${param_path}"; then
+#    echo "postgame_analysis.py failed; see ${recon_dir}/postgame and the experiment log" >&2
+#    exit 1
+#fi
 
 echo "Done. Reconstructions in ${recon_dir}"

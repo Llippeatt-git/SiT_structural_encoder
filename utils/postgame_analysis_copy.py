@@ -1,0 +1,188 @@
+'''
+Postgame analysis for one run of tools/recon_pipeline.py.
+
+Run after run_recon_pipeline.sh has resampled the snapshot reconstructions back to each
+subject's 32k_fs_LR sphere. Takes the run's results folder (recon_pipeline.py --out_dir)
+and computes two sets of metrics:
+
+1. Brain space (32k_fs_LR), for the high / median / low snapshot subjects:
+   Pearson r and MAE between the resampled original and the reconstruction.
+
+2. Per-vertex z-scoring (model space, EVERY test subject, from <recon_dir>/bulk_data):
+   each vertex is z-scored against the test-set distribution of the ORIGINAL data at
+   that vertex, z = (x - mu_v) / sd_v, using the same mu_v / sd_v for originals and
+   reconstructions. Errors are then in units of between-subject SD, so a vertex where
+   everyone looks alike cannot hide a reconstruction that misses the individual.
+     z_mae                  mean |z_recon - z_orig|
+     z_corr                 per-subject r between z_orig and z_recon (individual-
+                            differences correlation, with every vertex weighted equally)
+     frac_abs_zerr_gt_1/_2  fraction of vertices where the reconstruction is off by
+                            more than 1 / 2 between-subject SDs
+     vertex_r               per-vertex r ACROSS subjects between original and recon:
+                            does the reconstruction track who is high/low at that vertex?
+   Vertices with ~zero between-subject SD are excluded (counted in n_vertices_constant).
+
+Outputs go to <recon_dir>/postgame/:
+   snapshot_metrics.csv        one row per snapshot subject (brain-space + z metrics)
+   zscore_per_subject.csv      z metrics for every test subject
+   vertex_*.npy                per-vertex maps, same layout as bulk_data/targets_data.npy
+                               minus the subject axis (NaN at excluded vertices)
+
+The summary is added as `postgame.*` columns to this run's existing row in the
+experiment log (matched on out_dir), so hparams are not written twice.
+
+Usage:
+    python3 postgame_analysis.py --recon_dir <recon_pipeline out_dir> --config <hparams yml>
+'''
+
+import argparse
+import os
+import re
+import sys
+import time
+from datetime import datetime
+
+import nibabel as nib
+import numpy as np
+import pandas as pd
+import yaml
+from scipy import stats
+import glob
+
+# experiment_log.py sits next to this file; make the import work from any working directory
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from experiment_log import update_experiment, raise_on_sigterm, status_from_exception
+
+
+LEVELS = ('high', 'median', 'low')
+
+# resampled snapshot names, as written by run_recon_pipeline.sh step 2, e.g.
+#   original_high_corr_subj_100307_corrThickness_32k_fs.L.shape.gii
+# (the '_corr_' / '_correlation_' part is not fixed, so it is matched loosely)
+ORIGINAL_RE = re.compile(
+    r'^original_(?P<level>high|median|low)_.*subj_(?P<subject>\d+)_.*_32k_fs\.L\.shape\.gii$')
+
+SD_EPS = 1e-8
+
+
+##############################
+######    BRAIN SPACE    #####
+##############################
+
+def load_metric(path):
+    '''Load a .shape.gii as a flat float array'''
+    arr = np.asarray(nib.load(path).agg_data(), dtype=np.float64)
+    return arr.ravel()
+
+
+def brain_space_metrics(origin, recon, level, id):
+    '''r and MAE for every resampled original/reconstructed snapshot pair in recon_dir.'''
+    level_metrics_dict = {
+        'level':level,
+        'subject': id,
+        'brain_corr': float(stats.pearsonr(origin, recon).statistic),
+        'brain_mae': float(np.mean(np.abs(origin - recon))),
+        'brain_n_vertices': int(len(origin)),
+    }
+    print(f"[brain] {level_metrics_dict['level']} corr subj {level_metrics_dict['subject']}: "
+            f"r = {level_metrics_dict['brain_corr']:.4f}, MAE = {level_metrics_dict['brain_mae']:.4f}")
+    return  level_metrics_dict
+
+
+##############################
+###  MAIN                   ###
+##############################
+
+def main(recon_dir, record):
+    '''Fills `record` as it goes, so partial results are logged if a later step fails.'''
+    #out_folder = os.path.join(recon_dir, 'postgame')
+    #os.makedirs(out_folder, exist_ok=True)
+    #record['out_folder'] = out_folder
+
+    TYPE = "corrThickness"
+
+    brain_level_rows = []
+
+    for i in LEVELS:
+
+        ###### FIXX FOR CORR LATERR
+        FORMAT = f"original_{i}_correlation_{TYPE}_32k_fs.L.shape.gii"
+        for name in sorted(os.listdir(recon_dir)):
+            if FORMAT in name:
+
+                id = name.split("_")[0]
+                recon_name = f"{id}_reconstructed_" + FORMAT[len('original_'):]
+
+                origin_path = f"{recon_dir}/{name}"
+                recon_path = f"{recon_dir}/{recon_name}"
+                break
+
+                ## at this point, we have the original and reconstructed files for each pair (highcorr medcorr lowcorr)
+                   
+                
+        
+        origin = load_metric(origin_path)
+        recon = load_metric(recon_path)
+
+        
+        brain_level_rows.append(brain_space_metrics(origin, recon, i, id))
+
+    print(brain_level_rows)
+    record['n_brain_pairs'] = len(brain_level_rows)
+    for row in brain_level_rows:
+        record[row['level']] = {k: row.get(k) for k in
+                                        ('subject', 'brain_corr', 'brain_mae')}
+        
+    #brain_rows, missing = brain_space_metrics(recon_dir)
+    #record['n_brain_pairs'] = len(brain_rows)
+
+    # snapshot subjects: brain-space metrics + their own z metrics
+    '''
+    if brain_rows:
+        order = {lvl: i for i, lvl in enumerate(LEVELS)}
+        snapshot = pd.DataFrame(brain_rows).sort_values('level', key=lambda c: c.map(order))
+        snapshot.to_csv(os.path.join(out_folder, 'snapshot_metrics.csv'), index=False)
+
+    # fail loudly (after logging the z metrics) if the resampled snapshots are incomplete
+    found = {row['level'] for row in brain_rows}
+    absent = [lvl for lvl in LEVELS if lvl not in found]
+    if absent or missing:
+        raise FileNotFoundError(
+            f'resampled snapshot pairs missing for levels {absent or "-"}; '
+            f'originals without a reconstruction: {missing or "-"}')
+    '''
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(
+        description='Brain-space and per-vertex z-scored metrics for one recon_pipeline.py run')
+    parser.add_argument('--recon_dir', type=str, required=True,
+                        help='the run\'s results folder (recon_pipeline.py --out_dir)')
+    parser.add_argument('--config', type=str, default=None,
+                        help='hparams yml used for the run; only logging.experiment_log is read '
+                             '(default: experiment_log.csv at the repo root)')
+    args = parser.parse_args()
+
+    recon_dir = os.path.abspath(args.recon_dir)
+    log_path = None
+    if args.config:
+        with open(args.config) as f:
+            log_path = (yaml.safe_load(f).get('logging', {}) or {}).get('experiment_log')
+
+
+    
+    record = {'status': 'running', 'timestamp': datetime.now().isoformat(timespec='seconds')}
+    raise_on_sigterm()
+    start = time.time()
+    try:
+        main(recon_dir, record)
+        record['status'] = 'completed'
+        print(record)
+    except BaseException as e:
+        record['status'] = status_from_exception(e)
+        record['error'] = f'{type(e).__name__}: {e}'
+        raise
+    finally:
+        record['duration_s'] = round(time.time() - start, 1)
+        # recon_pipeline.py logs out_dir as an absolute path; attach to that row
+        update_experiment({'out_dir': recon_dir}, {'postgame': record}, log_path)
+    

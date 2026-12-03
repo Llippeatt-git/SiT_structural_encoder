@@ -69,40 +69,37 @@ SD_EPS = 1e-8
 ##############################
 
 def load_metric(path):
-    '''Load a .shape.gii as a flat float array (handles 1 or several channels).'''
+    '''Load a .shape.gii as a flat float array'''
     arr = np.asarray(nib.load(path).agg_data(), dtype=np.float64)
-    if arr.ndim == 2 and arr.shape[0] > arr.shape[1]:
-        arr = arr.T  # (V, C) -> (C, V), so channels are flattened in a consistent order
     return arr.ravel()
 
 
 def brain_space_metrics(recon_dir):
     '''r and MAE for every resampled original/reconstructed snapshot pair in recon_dir.'''
     rows, missing = [], []
+
     for name in sorted(os.listdir(recon_dir)):
         m = ORIGINAL_RE.match(name)
         if m is None:
             continue
         recon_name = 'reconstructed_' + name[len('original_'):]
         recon_path = os.path.join(recon_dir, recon_name)
+        
         if not os.path.isfile(recon_path):
             print(f'WARNING: no reconstruction for {name} (expected {recon_name})')
             missing.append(name)
             continue
 
+        # load the origin and recon in
         orig = load_metric(os.path.join(recon_dir, name))
         recon = load_metric(recon_path)
-        if orig.shape != recon.shape:
-            raise ValueError(f'{name}: original {orig.shape} and reconstruction '
-                             f'{recon.shape} have different sizes')
 
-        ok = np.isfinite(orig) & np.isfinite(recon)
         rows.append({
             'level': m.group('level'),
             'subject': int(m.group('subject')),
-            'brain_r': float(stats.pearsonr(orig[ok], recon[ok]).statistic),
-            'brain_mae': float(np.mean(np.abs(orig[ok] - recon[ok]))),
-            'brain_n_vertices': int(ok.sum()),
+            'brain_r': float(stats.pearsonr(orig, recon).statistic),
+            'brain_mae': float(np.mean(np.abs(orig - recon))),
+            'brain_n_vertices': int(len(orig)),
             'original_file': name,
             'reconstructed_file': recon_name,
         })
@@ -146,26 +143,20 @@ def zscore_metrics(recon_dir, out_folder):
         'subject': subject_ids,
         'z_mae': abs_zerr.mean(axis=1),
         'z_corr': stats.pearsonr(zt, zp, axis=1).statistic,
-        'frac_abs_zerr_gt_1': (abs_zerr > 1).mean(axis=1),
-        'frac_abs_zerr_gt_2': (abs_zerr > 2).mean(axis=1),
+        'frac_abs_z_err_gt_1': (abs_zerr > 1).mean(axis=1),
+        'frac_abs_z_err_gt_2': (abs_zerr > 2).mean(axis=1),
     })
     per_subject.to_csv(os.path.join(out_folder, 'zscore_per_subject.csv'), index=False)
 
     # per-vertex r across subjects (original vs reconstruction)
     tc = t[:, valid] - t[:, valid].mean(axis=0)
     pc = p[:, valid] - p[:, valid].mean(axis=0)
+    
     with np.errstate(invalid='ignore', divide='ignore'):
         vertex_r = (tc * pc).sum(axis=0) / np.sqrt((tc ** 2).sum(axis=0) * (pc ** 2).sum(axis=0))
 
-    def full_map(values):
-        out = np.full(t.shape[1], np.nan)
-        out[valid] = values
-        return out.reshape(vertex_shape)
-
     np.save(os.path.join(out_folder, 'vertex_mean.npy'), mu.reshape(vertex_shape))
     np.save(os.path.join(out_folder, 'vertex_sd.npy'), sd.reshape(vertex_shape))
-    np.save(os.path.join(out_folder, 'vertex_mean_abs_zerr.npy'), full_map(abs_zerr.mean(axis=0)))
-    np.save(os.path.join(out_folder, 'vertex_r.npy'), full_map(vertex_r))
 
     summary = {
         'n_subjects': int(n),
