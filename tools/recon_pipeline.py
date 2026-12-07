@@ -27,7 +27,7 @@ from models.sit_recon_encoder import SiT
 from torch.utils.tensorboard import SummaryWriter
 from scipy.stats import pearsonr
 
-from utils.utils import get_dataloaders, calculate_correlation, individual_correlation, save_reconstruction_mae_test, display_single_scatter
+from utils.utils import get_dataloaders, calculate_correlation, individual_correlation, save_reconstruction_lucas, save_reconstruction_samuel, display_single_scatter
 from utils.experiment_log import (log_experiment, hparam_summary,
                                   raise_on_sigterm, status_from_exception)
 
@@ -430,6 +430,8 @@ def run(config, folder_to_save, run_record=None):
         os.mkdir(bulk_data_folder)
         print('Creating folder: {}'.format(bulk_data_folder))
 
+    resample_paradigm = config['testing']['export_mode']
+
     ##############################
     ######     TESTING      ######
     ##############################
@@ -565,7 +567,11 @@ def run(config, folder_to_save, run_record=None):
         print(f"saving {brain_modifier}...")
 
         display_single_scatter(target_brain_data, recon_brain_data, f"{specific_recons}/{brain_modifier}")
-        save_reconstruction_mae_test(folder_to_save, recon_brain_data, target_brain_data, delta, config, brain_modifier)
+        
+        if resample_paradigm == "lucas":
+            save_reconstruction_lucas(folder_to_save, recon_brain_data, target_brain_data, subject, config, brain_modifier)
+        elif resample_paradigm == "samuel":
+            save_reconstruction_samuel(folder_to_save, recon_brain_data, target_brain_data, subject, config, brain_modifier)
 
 
 if __name__ == '__main__':

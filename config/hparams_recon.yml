@@ -29,7 +29,11 @@ training:
   seed: 42
   grad_clip: 1.0   # max global grad L2 norm; null to disable
   weights_source: /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/best_run_reconsit
-  
+
+testing:
+  export_mode: 'lucas'
+
+
 transformer:
   dim: 192 #192, 384, 768
   depth: 12 #12, 12, 12
@@ -63,13 +67,9 @@ scheduler:
   warmup_epochs: 5      # linear warmup from ~0 to LR
   min_lr: 1.0e-6        # cosine floor at the final step (write as 1.0e-6, not 1e-6: PyYAML reads 1e-6 as a string)
 
-StepLR:
-  stepsize: 1000
-  decay: 0.5
 
-CosineDecay:
-  T_max: 5000
-  eta_min: 0.0001
+
+
 
 sub_ico_0:
     num_patches: 20 
