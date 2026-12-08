@@ -48,6 +48,8 @@ transformer:
   dropout: 0.0
   emb_dropout: 0.0
   model: SiT
+  bottleneck: spatial  # 'cls' = original single-token latent (collapses on demeaned data); 'spatial' = latent built from all patch tokens
+  bottleneck_k: 8      # spatial only: numbers kept per patch before the latent projection (320*k -> latent_dim)
 
 optimisation:
   optimiser: AdamW #Adam, AdamW, SGD

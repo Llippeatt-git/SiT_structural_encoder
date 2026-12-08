@@ -159,7 +159,9 @@ def run(config, folder_to_save, run_record=None):
                         num_vertices=num_vertices,
                         dim_head=config['transformer']['dim_head'],
                         dropout=config['transformer']['dropout'],
-                        emb_dropout=config['transformer']['emb_dropout'])
+                        emb_dropout=config['transformer']['emb_dropout'],
+                        bottleneck=config['transformer'].get('bottleneck', 'cls'),
+                        bottleneck_k=config['transformer'].get('bottleneck_k', 8))
 
     if config['training']['init_weights']=='recon':
         print('Loading weights from self-supervision training SiT')
@@ -459,7 +461,9 @@ def run(config, folder_to_save, run_record=None):
             num_vertices=num_vertices,
             dim_head=config['transformer']['dim_head'],
             dropout=config['transformer']['dropout'],
-            emb_dropout=config['transformer']['emb_dropout'])
+            emb_dropout=config['transformer']['emb_dropout'],
+                        bottleneck=config['transformer'].get('bottleneck', 'cls'),
+                        bottleneck_k=config['transformer'].get('bottleneck_k', 8))
         
     print('**** loading checkpoint ****')
     test_model.load_state_dict(torch.load(os.path.join(folder_to_save_model,'best_model.pth'), map_location=device))
