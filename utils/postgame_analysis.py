@@ -94,12 +94,14 @@ def brain_space_metrics(recon_dir):
         orig = load_metric(os.path.join(recon_dir, name))
         recon = load_metric(recon_path)
 
+        # medial wall: 0 in the original (no cortex) -> left out, as in training
+        cx = orig != 0
         rows.append({
             'level': m.group('level'),
             'subject': int(m.group('subject')),
-            'brain_r': float(stats.pearsonr(orig, recon).statistic),
-            'brain_mae': float(np.mean(np.abs(orig - recon))),
-            'brain_n_vertices': int(len(orig)),
+            'brain_r': float(stats.pearsonr(orig[cx], recon[cx]).statistic),
+            'brain_mae': float(np.mean(np.abs(orig[cx] - recon[cx]))),
+            'brain_n_vertices': int(cx.sum()),
             'original_file': name,
             'reconstructed_file': recon_name,
         })

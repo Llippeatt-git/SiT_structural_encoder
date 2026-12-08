@@ -21,29 +21,43 @@ import seaborn as sns
 ##############################
 
 def demean(train, val, test, eps=1e-8):
+    '''
+    Per-subject z-score over cortex, then subtract the train vertex-wise mean map.
 
-    def subject_normalize(x, eps=1e-8):
-        ## normalize by mean per subject
-        # [B, C, N, V] --> [B, 1, 1, 1] 
-        mean = x.mean(axis=(1,2,3), keepdims=True)
-        std = x.std(axis=(1,2,3), keepdims=True)
-        return (x - mean) / (std + eps)
+    The medial wall (no cortex, stored as 0 in HCP data) is excluded: it is found as the
+    positions that are exactly 0 in EVERY training subject, left out of each subject's mean
+    and SD, and set back to 0 in the output. Including it would make each subject's SD track
+    their mean thickness and would leave subject-specific, non-anatomical values on the wall.
+    The same (train-derived) mask is applied to val and test.
+    '''
+    # [B, C, N, V] --> [1, C, N, V], True on the medial wall
+    medial_wall = (train == 0).all(axis=0, keepdims=True)
+    cortex = ~medial_wall
+    n_cortex = int(cortex.sum())   # python int, so float32 input stays float32
+    print(f"medial wall: {medial_wall.mean():.2%} of positions excluded from normalisation")
+
+    def subject_normalize(x):
+        ## z-score each subject over its cortical positions only
+        # [B, C, N, V] --> [B, 1, 1, 1]
+        mean = (x * cortex).sum(axis=(1,2,3), keepdims=True) / n_cortex
+        std = np.sqrt((((x - mean) * cortex) ** 2).sum(axis=(1,2,3), keepdims=True) / n_cortex)
+        return np.where(cortex, (x - mean) / (std + eps), 0)
 
     # per-subject normalization
-    train = subject_normalize(train, eps)
-    val = subject_normalize(val, eps)
-    test = subject_normalize(test, eps)
+    train = subject_normalize(train)
+    val = subject_normalize(val)
+    test = subject_normalize(test)
 
     ## take the average of each vertex across subjects (work with inter-subject vertices)
-    # [B, C, N, V] --> [1, C, N, V]
+    # [B, C, N, V] --> [1, C, N, V]  (0 on the medial wall, since every subject is 0 there)
     vertexwise_mean_map = train.mean(axis = 0, keepdims=True)
     #vertexwise_std_map = train.std(axis = 0, keepdims=True)
     print(f"vertex mean map dims: {vertexwise_mean_map.shape}")
-    
-    # demeaning here
-    train = (train - vertexwise_mean_map)
-    val = (val - vertexwise_mean_map)
-    test = (test - vertexwise_mean_map)
+
+    # demeaning here; keep the medial wall at exactly 0
+    train = np.where(cortex, train - vertexwise_mean_map, 0)
+    val = np.where(cortex, val - vertexwise_mean_map, 0)
+    test = np.where(cortex, test - vertexwise_mean_map, 0)
     return train, val, test
 
 
@@ -117,11 +131,27 @@ def get_dataloaders(data_path, config):
 
 
 
+def cortex_mask(train_data):
+    '''
+    Boolean [C, N, V] mask, True on cortex, False on the medial wall.
+
+    Medial wall = positions that are exactly 0 in every training subject. Index with x[:, mask] to get
+    [B, n_cortex]. Works on numpy arrays and torch tensors.
+    '''
+    if isinstance(train_data, torch.Tensor):
+        return (train_data != 0).any(dim=0)
+    return (train_data != 0).any(axis=0)
+
+
 ## per-subject pearson correlation
-def calculate_correlation(target, predicted):
+def calculate_correlation(target, predicted, mask=None):
+    '''Per-subject Pearson r. mask ([C, N, V] bool, see cortex_mask) restricts it to cortex.'''
     t = np.concatenate(target)
     p = np.concatenate(predicted)
     n_subjects = t.shape[0]
+
+    if mask is not None:
+        t, p = t[:, mask], p[:, mask]   # [B, n_cortex]
 
     t = t.reshape(n_subjects, -1)   # already demeaned
     p = p.reshape(n_subjects, -1)     # demeaned the same way
@@ -132,19 +162,26 @@ def calculate_correlation(target, predicted):
     return r
 
 
-def individual_correlation(targets, preds, group_mean):
+def individual_correlation(targets, preds, group_mean, mask=None):
     '''
     Per-subject Pearson r after subtracting the train vertex-wise mean from BOTH
     target and prediction. Unlike the raw correlation, this is ~0 for a model that
     only outputs the group mean, so it measures whether individual differences
     (what the latent needs to carry for cross-modal translation) are reconstructed.
+    mask ([C, N, V] bool, see cortex_mask) restricts it to cortex.
     
     ~ got from claude
     
     '''
     t = [x - group_mean for x in targets]
     p = [x - group_mean for x in preds]
-    return np.nanmean(calculate_correlation(t, p))
+    return np.nanmean(calculate_correlation(t, p, mask))
+
+
+def masked_mae(target, predicted, mask=None):
+    '''Mean |target - predicted| over [B, C, N, V] arrays, cortex only if mask is given.'''
+    d = np.abs(target - predicted)
+    return float(np.mean(d[:, mask] if mask is not None else d))
 
 
 ##############################

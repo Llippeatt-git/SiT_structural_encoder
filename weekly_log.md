@@ -82,6 +82,9 @@ High-level development log.
 - created `experimental_log.py`, to cover automatic test parameter/output recording to `experimental_log.csv`
 - created `recon_pipeline` as a new file which engages both model training of `model_train_recon` and `recon_save_as_gifti` as a single file
 
+## 1 Dec - 4 Dec: postgame metrics
+- fixed issues with experimental_log.csv
+- implemented `postgame_analysis.py` (and `postgame_analysis_copy.py`) to provide metrics; correlation, mae, and z-scoring, in brain space.
 
 ---
 

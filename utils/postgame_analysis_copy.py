@@ -76,13 +76,15 @@ def load_metric(path):
 
 
 def brain_space_metrics(origin, recon, level, id):
-    '''r and MAE for every resampled original/reconstructed snapshot pair in recon_dir.'''
+    '''r and MAE for every resampled original/reconstructed snapshot pair in recon_dir.
+    Medial wall (0 in the original, no cortex) is left out, as in training.'''
+    cortex = origin != 0
     level_metrics_dict = {
         'level':level,
         'subject': id,
-        'brain_corr': float(stats.pearsonr(origin, recon).statistic),
-        'brain_mae': float(np.mean(np.abs(origin - recon))),
-        'brain_n_vertices': int(len(origin)),
+        'brain_corr': float(stats.pearsonr(origin[cortex], recon[cortex]).statistic),
+        'brain_mae': float(np.mean(np.abs(origin[cortex] - recon[cortex]))),
+        'brain_n_vertices': int(cortex.sum()),
     }
     print(f"[brain] {level_metrics_dict['level']} corr subj {level_metrics_dict['subject']}: "
             f"r = {level_metrics_dict['brain_corr']:.4f}, MAE = {level_metrics_dict['brain_mae']:.4f}")

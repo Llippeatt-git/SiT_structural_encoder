@@ -28,7 +28,7 @@ from models.mlp_recon_autoencoder import MLPAutoencoder as MLP
 from torch.utils.tensorboard import SummaryWriter
 from scipy.stats import pearsonr
 
-from utils.utils import get_dataloaders, calculate_correlation, individual_correlation, save_reconstruction_lucas, save_reconstruction_samuel, display_single_scatter
+from utils.utils import get_dataloaders, calculate_correlation, individual_correlation, cortex_mask, masked_mae, save_reconstruction_lucas, save_reconstruction_samuel, display_single_scatter
 from utils.experiment_log import (log_experiment, hparam_summary,
                                   raise_on_sigterm, status_from_exception)
 
@@ -99,12 +99,21 @@ def run(config, folder_to_save, run_record=None):
 
     # Train vertex-wise mean [1, C, N, V]: "group mean" a collapsed model would output.
     group_mean = train_loader.dataset.tensors[0].mean(dim=0, keepdim=True).numpy()
+
+    # Medial wall (no cortex; 0 in every training subject) is left out of the loss and all
+    # metrics. cortex: [C, N, V] bool, x[:, cortex] -> [B, n_cortex].
+    cortex = cortex_mask(train_loader.dataset.tensors[0].numpy())
+    cortex_t = torch.from_numpy(cortex).to(device)
+    print(f'Cortex mask: {cortex.sum()} of {cortex.size} positions '
+          f'({1 - cortex.mean():.2%} medial wall excluded from loss and metrics)')
+
     val_inputs = val_loader.dataset.tensors[0].numpy()
-    baseline_val_mae = np.mean(np.abs(val_inputs - group_mean))
+    baseline_val_mae = masked_mae(val_inputs, group_mean, cortex)
     print(f'Baseline val MAE (predict train group mean for everyone): {baseline_val_mae:.6f}')
     print('A model is only learning individual structure if it beats this.')
 
     metrics['baseline_val_mae'] = float(baseline_val_mae)
+    metrics['cortex_fraction'] = float(cortex.mean())
     metrics['n_train'] = len(train_loader.dataset)
     metrics['n_val'] = len(val_loader.dataset)
     metrics['n_test'] = len(test_loader.dataset)
@@ -289,7 +298,7 @@ def run(config, folder_to_save, run_record=None):
             optimizer.zero_grad(set_to_none=True)
 
             outputs = model(inputs)
-            loss_value = criterion(outputs, inputs)
+            loss_value = criterion(outputs[:, cortex_t], inputs[:, cortex_t])
 
             loss_value.backward()
 
@@ -310,10 +319,10 @@ def run(config, folder_to_save, run_record=None):
 
 
         train_loss = train_loss_sum / (i + 1)
-        train_mae = np.mean(np.abs(np.concatenate(targets_)- np.concatenate(preds_)))
+        train_mae = masked_mae(np.concatenate(targets_), np.concatenate(preds_), cortex)
 
-        train_corr = np.nanmean(calculate_correlation(targets_, preds_))
-        train_corr_ind = individual_correlation(targets_, preds_, group_mean)
+        train_corr = np.nanmean(calculate_correlation(targets_, preds_, cortex))
+        train_corr_ind = individual_correlation(targets_, preds_, group_mean, cortex)
 
         writer.add_scalar('loss/train', train_loss, epoch + 1)
         writer.add_scalar('mae/train', train_mae, epoch + 1)
@@ -347,7 +356,7 @@ def run(config, folder_to_save, run_record=None):
                     inputs, labels, _ = data[0].to(device).float(), data[1].to(device).float(), data[2].to(device).float()
 
                     outputs = model(inputs)
-                    val_loss = criterion(outputs, inputs)
+                    val_loss = criterion(outputs[:, cortex_t], inputs[:, cortex_t])
 
 
 
@@ -357,12 +366,12 @@ def run(config, folder_to_save, run_record=None):
                     val_preds_.append(outputs.cpu().detach().numpy())
 
             val_loss = val_loss_sum / (i + 1)
-            val_mae = np.mean(np.abs(np.concatenate(val_targets_)- np.concatenate(val_preds_)))
+            val_mae = masked_mae(np.concatenate(val_targets_), np.concatenate(val_preds_), cortex)
 
 
             ## mean of subject-level correlations
-            val_corr = np.nanmean(calculate_correlation(val_targets_, val_preds_))
-            val_corr_ind = individual_correlation(val_targets_, val_preds_, group_mean)
+            val_corr = np.nanmean(calculate_correlation(val_targets_, val_preds_, cortex))
+            val_corr_ind = individual_correlation(val_targets_, val_preds_, group_mean, cortex)
 
             writer.add_scalar('loss/val', val_loss, epoch + 1)
             writer.add_scalar('mae/val', val_mae, epoch + 1)
@@ -509,19 +518,22 @@ def run(config, folder_to_save, run_record=None):
 
     t = np.concatenate(test_targets_)
     p = np.concatenate(test_preds_)
+    # the medial wall is not trained (masked from the loss), so its output is arbitrary:
+    # set it to 0 like the targets, so saved files and brain-space maps show no cortex there
+    p = np.where(cortex, p, 0).astype(p.dtype)
     s = np.concatenate(test_subjects_)
 
     np.save(f"{bulk_data_folder}/targets_data.npy", t)
     np.save(f"{bulk_data_folder}/predicted_data.npy", p)
     np.save(f"{bulk_data_folder}/subjects_data.npy", s)
 
-    test_mae = np.mean(np.abs(t - p))
+    test_mae = masked_mae(t, p, cortex)
 
 
-    test_corr = calculate_correlation(test_targets_, test_preds_)
+    test_corr = calculate_correlation(test_targets_, test_preds_, cortex)
 
     test_corr_ind = calculate_correlation([x - group_mean for x in test_targets_],
-                                            [x - group_mean for x in test_preds_])
+                                            [x - group_mean for x in test_preds_], cortex)
 
 
     # test_corr / test_corr_ind are per-subject arrays; report their means
@@ -585,7 +597,8 @@ def run(config, folder_to_save, run_record=None):
         brain_modifier = f"{name}_corr-{subject}-"
         print(f"saving {brain_modifier}...")
 
-        display_single_scatter(target_brain_data, recon_brain_data, f"{specific_recons}/{brain_modifier}")
+        display_single_scatter(target_brain_data[cortex][None], recon_brain_data[cortex][None],
+                               f"{specific_recons}/{brain_modifier}")
         
         if resample_paradigm == "lucas":
             save_reconstruction_lucas(folder_to_save, recon_brain_data, target_brain_data, config, brain_modifier)
