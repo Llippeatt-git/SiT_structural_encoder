@@ -18,10 +18,10 @@ logging:
   experiment_log: /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder/experiment_log.csv
 
 training:
-  LR: 0.0001
+  LR: 0.0003
   bs: 32
   bs_val: 1 #always 1
-  epochs: 20
+  epochs: 200
   gpu: 0
   loss: mse #mse, l1
   val_epoch: 2
@@ -48,7 +48,7 @@ transformer:
   dropout: 0.0
   emb_dropout: 0.0
   model: SiT
-  bottleneck: spatial  # 'cls' = original single-token latent (collapses on demeaned data); 'spatial' = latent built from all patch tokens
+  bottleneck: 'spatial'  # 'cls' = original single-token latent (collapses on demeaned data); 'spatial' = latent built from all patch tokens
   bottleneck_k: 8      # spatial only: numbers kept per patch before the latent projection (320*k -> latent_dim)
 
 optimisation:

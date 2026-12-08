@@ -23,6 +23,7 @@ from einops.layers.torch import Rearrange
 from einops import rearrange
 
 from models.sit_recon_encoder import SiT
+from models.mlp_recon_autoencoder import MLPAutoencoder as MLP
 
 from torch.utils.tensorboard import SummaryWriter
 from scipy.stats import pearsonr
@@ -162,6 +163,14 @@ def run(config, folder_to_save, run_record=None):
                         emb_dropout=config['transformer']['emb_dropout'],
                         bottleneck=config['transformer'].get('bottleneck', 'cls'),
                         bottleneck_k=config['transformer'].get('bottleneck_k', 8))
+    
+    if config['transformer']['model'] == 'mlp':
+    
+            model = MLP(latent_dim=config['transformer']['latent_dim'],
+                        num_patches=num_patches,
+                        num_channels=config['transformer']['num_channels'],
+                        num_vertices=num_vertices)
+    
 
     if config['training']['init_weights']=='recon':
         print('Loading weights from self-supervision training SiT')
@@ -446,9 +455,8 @@ def run(config, folder_to_save, run_record=None):
 
     del model
     torch.cuda.empty_cache()
-    
-    if config['transformer']['model'] == 'SiT':
 
+    if config['transformer']['model'] == 'SiT':
         test_model = SiT(dim=config['transformer']['dim'],
             depth=config['transformer']['depth'],
             dec_depth=config['transformer']['dec_depth'],
@@ -464,7 +472,14 @@ def run(config, folder_to_save, run_record=None):
             emb_dropout=config['transformer']['emb_dropout'],
                         bottleneck=config['transformer'].get('bottleneck', 'cls'),
                         bottleneck_k=config['transformer'].get('bottleneck_k', 8))
+
+    if config['transformer']['model'] == 'mlp':
         
+        test_model = MLP(latent_dim=config['transformer']['latent_dim'],
+                    num_patches=num_patches,
+                    num_channels=config['transformer']['num_channels'],
+                    num_vertices=num_vertices)
+
     print('**** loading checkpoint ****')
     test_model.load_state_dict(torch.load(os.path.join(folder_to_save_model,'best_model.pth'), map_location=device))
 
@@ -573,7 +588,7 @@ def run(config, folder_to_save, run_record=None):
         display_single_scatter(target_brain_data, recon_brain_data, f"{specific_recons}/{brain_modifier}")
         
         if resample_paradigm == "lucas":
-            save_reconstruction_lucas(folder_to_save, recon_brain_data, target_brain_data, subject, config, brain_modifier)
+            save_reconstruction_lucas(folder_to_save, recon_brain_data, target_brain_data, config, brain_modifier)
         elif resample_paradigm == "samuel":
             save_reconstruction_samuel(folder_to_save, recon_brain_data, target_brain_data, subject, config, brain_modifier)
 

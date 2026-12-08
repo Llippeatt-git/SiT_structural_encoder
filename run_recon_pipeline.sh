@@ -102,9 +102,9 @@ done
 ## whole test set (from bulk_data/), writes everything to ${recon_dir}/postgame/, and adds
 ## postgame.* columns to this run's row in the experiment log.
 
-#if ! python3 "${repo_dir}/utils/postgame_analysis.py" --recon_dir "${recon_dir}" --config "${param_path}"; then
-#    echo "postgame_analysis.py failed; see ${recon_dir}/postgame and the experiment log" >&2
-#    exit 1
-#fi
+if ! python3 "${repo_dir}/utils/postgame_analysis_copy.py" --recon_dir "${recon_dir}" --config "${param_path}"; then
+    echo "postgame_analysis.py failed; see ${recon_dir}/postgame and the experiment log" >&2
+    exit 1
+fi
 
 echo "Done. Reconstructions in ${recon_dir}"

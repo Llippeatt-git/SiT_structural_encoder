@@ -62,6 +62,8 @@ def hparam_summary(config):
     sched = config.get('scheduler', {}) or {}
     optimiser = (config.get('optimisation', {}) or {}).get('optimiser')
     return {
+        'model' : tf.get('model'),
+        'bottleneck': tf.get('bottleneck'),
         'LR': tr.get('LR'),
         'bs': tr.get('bs'),
         'epochs': tr.get('epochs'),

@@ -250,7 +250,7 @@ def save_reconstruction_samuel(save_folder, recons,
 
 
 
-
+###### NOT IN USE RN ###############
 def resample_to_native(metric_in=None,
                        ico06_sphere=None,
                        subject_sphere=None,
@@ -286,7 +286,6 @@ def resample_to_native(metric_in=None,
 
 
 def ico_matrix_to_native_mesh(input_mat, subject_id, config,
-                              ico06_sphere=None, subject_sphere=None,
                               out_fpath=None):
     
 
@@ -327,13 +326,19 @@ def ico_matrix_to_native_mesh(input_mat, subject_id, config,
     
     subject_sphere = f"/ceph/chpc/rcif_datasets/hcpya/S1200/{subject_id}/MNINonLinear/fsaverage_LR32k/${subject_id}.L.sphere.32k_fs_LR.surf.gii"
 
-    ext = os.path.splitext(os.path.basename(out_fpath))[1]
+    #ext = os.path.splitext(os.path.basename(out_fpath))[1]
     # out_fpath_new = out_fpath.replace(ext, '.dscalar.nii')
-    out_fpath = out_fpath.replace(ext, '.gii')
-    out.to_filename(out_fpath)
-    resample_to_native(
-        metric_in=out_fpath, ico06_sphere=ico06_sphere,
-        subject_sphere=subject_sphere,
-        metric_out=out_fpath)
+    #out_fpath = out_fpath.replace(ext, '.gii')
+    #out.to_filename(out_fpath)
+
+    nib.save(out, out_fpath)
+
+
+    ## NOTE: we dont use resample_to_native in python since resampling is all handled on the bash level 
+
+    #resample_to_native(
+    #    metric_in=out_fpath, ico06_sphere=ico06_sphere,
+    #    subject_sphere=subject_sphere,
+    #    metric_out=out_fpath)
 
     return out_fpath
