@@ -321,8 +321,7 @@ def ico_matrix_to_native_mesh(input_mat, subject_id, config,
             out.add_gifti_data_array(nib.gifti.GiftiDataArray(mesh_ico6[b, i, :].astype("float32")))
 
     #turn to native space
-    if ico06_sphere is None:
-        ico06_sphere = f"{main_root}/surfaces/ico-6.L.surf.gii"
+    ico06_sphere = f"{main_root}/surfaces/ico-6.L.surf.gii"
     
     subject_sphere = f"/ceph/chpc/rcif_datasets/hcpya/S1200/{subject_id}/MNINonLinear/fsaverage_LR32k/${subject_id}.L.sphere.32k_fs_LR.surf.gii"
 
