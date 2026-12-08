@@ -387,7 +387,7 @@ def run(config, folder_to_save, run_record=None):
             metrics['final_val_corr_individual'] = float(val_corr_ind)
 
             # Save the best model
-            if val_mae < best_mae:
+            if val_corr > best_corr:
                 best_mae = val_mae
                 best_corr = val_corr
                 best_epoch = epoch + 1

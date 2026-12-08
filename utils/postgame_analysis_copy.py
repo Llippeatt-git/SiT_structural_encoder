@@ -106,7 +106,7 @@ def main(recon_dir, record):
     for i in LEVELS:
 
         ###### FIXX FOR CORR LATERR
-        FORMAT = f"original_{i}_correlation_{TYPE}_32k_fs.L.shape.gii"
+        FORMAT = f"original_{i}_corr_{TYPE}_32k_fs.L.shape.gii"
         for name in sorted(os.listdir(recon_dir)):
             if FORMAT in name:
 
