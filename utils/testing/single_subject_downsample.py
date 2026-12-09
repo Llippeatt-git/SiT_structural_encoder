@@ -10,12 +10,19 @@ The unpatch step uses the SAME functions the pipeline uses at test time
 as both "input" and "reconstruction". Any difference between the modes, or between a mode
 and the untouched input, therefore comes from resampling, not from the model.
 
+With --demean, the subject is demeaned in patch space exactly as the pipeline demeans a
+test subject (utils.demean: cortex-only per-subject z-score if training.subject_norm, then
+minus the TRAIN vertex-wise mean map, medial wall = 0). The train set is loaded from
+data.path_to_workdir/train_L_data.npy for that mean map; a single subject cannot supply it.
+
 Two sub-commands:
-    prepare  - patch, unpatch with each mode, check the ico-6 round trip, write ico-6 files
+    prepare  - patch, (demean,) unpatch with each mode, check the ico-6 round trip, write ico-6 files
     compare  - after wb_command, compare the 32k files with each other
 
 Outputs in --out_dir:
-    control_ico6-<subj>.L.shape.gii      untouched input (copied), the reference
+    control_ico6-<subj>.L.shape.gii      the reference: the untouched input (copied), or with
+                                         --demean the demeaned subject written straight to ico-6
+    raw_ico6-<subj>.L.shape.gii          --demean only: the untouched input, for side-by-side viewing
     lucas_ico6-<subj>.L.shape.gii        round trip through patch space, lucas export
     samuel_ico6-<subj>.L.shape.gii       round trip through patch space, samuel export
     subj_<subj>_patches.npy              the [C, 320, 153] patch-space array
@@ -34,58 +41,18 @@ import numpy as np
 import pandas as pd
 import yaml
 
-# this file lives in utils/. When run as a script, Python puts utils/ on sys.path, and
-# utils/utils.py would then shadow the `utils` folder (a namespace package). Drop that entry
-# and put the repo root first so `utils.utils` resolves the same way as in recon_pipeline.py.
+# this file lives in utils/testing/. Put the repo root first on sys.path so `utils.utils`
+# resolves the same way as in recon_pipeline.py, and drop utils/ if it is on the path (when
+# run from there, utils/utils.py would shadow the `utils` folder, a namespace package).
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPO_ROOT = os.path.dirname(HERE)
-sys.path = [REPO_ROOT] + [p for p in sys.path if os.path.abspath(p or os.curdir) != HERE]
-from utils.utils import save_reconstruction_lucas, save_reconstruction_samuel  # noqa: E402
+REPO_ROOT = os.path.dirname(os.path.dirname(HERE))
+UTILS_DIR = os.path.join(REPO_ROOT, 'utils')
+sys.path = [REPO_ROOT] + [p for p in sys.path if os.path.abspath(p or os.curdir) != UTILS_DIR]
+from utils.utils import demean, save_reconstruction_lucas, save_reconstruction_samuel  # noqa: E402
 
 MODES = ('lucas', 'samuel')
 DEFAULT_DATA_PATH = "/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/HCP_YA"
 
-
-
-def demean(x, subject_norm=True, eps=1e-8):
-    '''
-    Per-subject z-score over cortex, then subtract the train vertex-wise mean map.
-
-    The medial wall (no cortex, stored as 0 in HCP data) is excluded: it is found as the
-    positions that are exactly 0 in EVERY training subject, left out of each subject's mean
-    and SD, and set back to 0 in the output. Including it would make each subject's SD track
-    their mean thickness and would leave subject-specific, non-anatomical values on the wall.
-    The same (train-derived) mask is applied to val and test.
-    '''
-    # [B, C, N, V] --> [1, C, N, V], True on the medial wall
-    medial_wall = (x == 0).all(axis=0, keepdims=True)
-    cortex = ~medial_wall
-    n_cortex = int(cortex.sum())   # python int, so float32 input stays float32
-    print(f"medial wall: {medial_wall.mean():.2%} of positions excluded from normalisation")
-
-    def subject_normalize(y):
-        ## z-score each subject over its cortical positions only
-        # [B, C, N, V] --> [B, 1, 1, 1]
-
-        ## always the train mean
-
-        mean = (y * cortex).sum(axis=(1,2,3), keepdims=True) / n_cortex
-        std = np.sqrt((((y - mean) * cortex) ** 2).sum(axis=(1,2,3), keepdims=True) / n_cortex)
-        return np.where(cortex, (y - mean) / (std + eps), 0)
-
-    # per-subject normalization
-    if subject_norm == True:
-        x = subject_normalize(x)
-
-    ## take the average of each vertex across subjects (work with inter-subject vertices)
-    # [B, C, N, V] --> [1, C, N, V]  (0 on the medial wall, since every subject is 0 there)
-    vertexwise_mean_map = x.mean(axis = 0, keepdims=True)
-    #vertexwise_std_map = train.std(axis = 0, keepdims=True)
-    print(f"vertex mean map dims: {vertexwise_mean_map.shape}")
-
-    # demeaning here; keep the medial wall at exactly 0
-    x_demeaned = np.where(cortex, x - vertexwise_mean_map, 0)
-    return x_demeaned
 
 
 def load_metric(path):
@@ -116,6 +83,35 @@ def to_patches(ico6, config):
     for j in range(num_patches):
         patches[:, j, :] = ico6[idx[str(j)].to_numpy()].T
     return patches
+
+
+def from_patches(patches, config):
+    '''[C, num_patches, num_vertices] -> [40962, C], the inverse of to_patches. Written here
+    independently of the lucas/samuel exporters so it can serve as their reference.'''
+    idx = patch_indices(config)
+    ico6 = np.zeros((40962, patches.shape[0]), dtype=np.float64)
+    for j in range(patches.shape[1]):
+        ico6[idx[str(j)].to_numpy()] = patches[:, j, :].T
+    return ico6
+
+
+def demean_subject(patches, config):
+    '''Demean one subject [C, N, V] as the pipeline demeans a test subject.'''
+    train_path = os.path.join(config['data']['path_to_workdir'], 'train_L_data.npy')
+    train = np.load(train_path)
+    subject_norm = config['training'].get('subject_norm', True)
+    print(f'demeaning against {train_path} {train.shape} (subject_norm={subject_norm})')
+    one = patches[np.newaxis]                                     # [1, C, N, V], like a test subject
+    _, _, one = demean(train, one, one, subject_norm)
+    return one[0].astype(np.float32)
+
+
+def save_metric(data, path):
+    '''[40962, C] -> GIFTI metric, one float32 array per channel.'''
+    img = nib.GiftiImage()
+    for c in range(data.shape[1]):
+        img.add_gifti_data_array(nib.gifti.GiftiDataArray(data[:, c].astype(np.float32)))
+    nib.save(img, path)
 
 
 def stats(ref, other):
@@ -149,12 +145,16 @@ def prepare(args, config):
     print(f'loaded {src}: {ico6.shape}')
 
     control = os.path.join(args.out_dir, f'control_ico6-{subj}.L.shape.gii')
-    shutil.copyfile(src, control)
-
     patches = to_patches(ico6, config)                            # ico-6 -> ico-2 patch space
 
-    ## demeaned in patch space
-    patches = demean(patches)
+    if args.demean:
+        # demeaned in patch space, as in training; the reference is now the demeaned subject
+        shutil.copyfile(src, os.path.join(args.out_dir, f'raw_ico6-{subj}.L.shape.gii'))
+        patches = demean_subject(patches, config)
+        ico6 = from_patches(patches, config)
+        save_metric(ico6, control)
+    else:
+        shutil.copyfile(src, control)
 
     np.save(os.path.join(args.out_dir, f'subj_{subj}_patches.npy'), patches)
     print(f'patch space: {patches.shape}')
@@ -179,7 +179,8 @@ def prepare(args, config):
         back = load_metric(out)
         if back.shape != ico6.shape:
             raise ValueError(f'{mode}: wrote {back.shape}, expected {ico6.shape}')
-        rows.append({'mode': mode, 'space': 'ico6', 'reference': 'input', **stats(ico6, back),
+        rows.append({'mode': mode, 'space': 'ico6', 'demeaned': args.demean,
+                     'reference': 'control', **stats(ico6, back),
                      'n_darrays': len(nib.load(out).darrays)})
 
     write_rows(os.path.join(args.out_dir, 'roundtrip_ico6.csv'), rows)
@@ -195,10 +196,10 @@ def compare(args, config):
     control = load_metric(find('control_ico6'))
     rows = []
     for mode in args.modes:
-        rows.append({'mode': mode, 'space': '32k', 'reference': 'control',
+        rows.append({'mode': mode, 'space': '32k', 'demeaned': args.demean, 'reference': 'control',
                      **stats(control, load_metric(find(f'{mode}_ico6')))})
     if len(args.modes) == 2:
-        rows.append({'mode': 'lucas_vs_samuel', 'space': '32k', 'reference': 'samuel',
+        rows.append({'mode': 'lucas_vs_samuel', 'space': '32k', 'demeaned': args.demean, 'reference': 'samuel',
                      **stats(load_metric(find('samuel_ico6')), load_metric(find('lucas_ico6')))})
 
     write_rows(os.path.join(args.out_dir, 'roundtrip_32k.csv'), rows)
@@ -212,6 +213,8 @@ if __name__ == '__main__':
     p.add_argument('--subject', default='101107')
     p.add_argument('--data_path', default=DEFAULT_DATA_PATH, help='folder containing resampled_icos/')
     p.add_argument('--modes', default='lucas,samuel', help='comma-separated: lucas,samuel')
+    p.add_argument('--demean', action='store_true',
+                   help='demean the subject as in training (needs data.path_to_workdir/train_L_data.npy)')
     args = p.parse_args()
     args.modes = [m for m in args.modes.split(',') if m]
     bad = set(args.modes) - set(MODES)
