@@ -12,8 +12,7 @@ and the untouched input, therefore comes from resampling, not from the model.
 
 Two sub-commands:
     prepare  - patch, unpatch with each mode, check the ico-6 round trip, write ico-6 files
-    compare  - after wb_command, compare the 32k files with each other (and with the
-               subject's native 32k map, if given)
+    compare  - after wb_command, compare the 32k files with each other
 
 Outputs in --out_dir:
     control_ico6-<subj>.L.shape.gii      untouched input (copied), the reference
@@ -45,6 +44,48 @@ from utils.utils import save_reconstruction_lucas, save_reconstruction_samuel  #
 
 MODES = ('lucas', 'samuel')
 DEFAULT_DATA_PATH = "/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/HCP_YA"
+
+
+
+def demean(x, subject_norm=True, eps=1e-8):
+    '''
+    Per-subject z-score over cortex, then subtract the train vertex-wise mean map.
+
+    The medial wall (no cortex, stored as 0 in HCP data) is excluded: it is found as the
+    positions that are exactly 0 in EVERY training subject, left out of each subject's mean
+    and SD, and set back to 0 in the output. Including it would make each subject's SD track
+    their mean thickness and would leave subject-specific, non-anatomical values on the wall.
+    The same (train-derived) mask is applied to val and test.
+    '''
+    # [B, C, N, V] --> [1, C, N, V], True on the medial wall
+    medial_wall = (x == 0).all(axis=0, keepdims=True)
+    cortex = ~medial_wall
+    n_cortex = int(cortex.sum())   # python int, so float32 input stays float32
+    print(f"medial wall: {medial_wall.mean():.2%} of positions excluded from normalisation")
+
+    def subject_normalize(y):
+        ## z-score each subject over its cortical positions only
+        # [B, C, N, V] --> [B, 1, 1, 1]
+
+        ## always the train mean
+
+        mean = (y * cortex).sum(axis=(1,2,3), keepdims=True) / n_cortex
+        std = np.sqrt((((y - mean) * cortex) ** 2).sum(axis=(1,2,3), keepdims=True) / n_cortex)
+        return np.where(cortex, (y - mean) / (std + eps), 0)
+
+    # per-subject normalization
+    if subject_norm == True:
+        x = subject_normalize(x)
+
+    ## take the average of each vertex across subjects (work with inter-subject vertices)
+    # [B, C, N, V] --> [1, C, N, V]  (0 on the medial wall, since every subject is 0 there)
+    vertexwise_mean_map = x.mean(axis = 0, keepdims=True)
+    #vertexwise_std_map = train.std(axis = 0, keepdims=True)
+    print(f"vertex mean map dims: {vertexwise_mean_map.shape}")
+
+    # demeaning here; keep the medial wall at exactly 0
+    x_demeaned = np.where(cortex, x - vertexwise_mean_map, 0)
+    return x_demeaned
 
 
 def load_metric(path):
@@ -111,9 +152,14 @@ def prepare(args, config):
     shutil.copyfile(src, control)
 
     patches = to_patches(ico6, config)                            # ico-6 -> ico-2 patch space
+
+    ## demeaned in patch space
+    patches = demean(patches)
+
     np.save(os.path.join(args.out_dir, f'subj_{subj}_patches.npy'), patches)
     print(f'patch space: {patches.shape}')
 
+    
     rows = []
     for mode in args.modes:
         modifier = f'{mode}-{subj}'
@@ -155,17 +201,6 @@ def compare(args, config):
         rows.append({'mode': 'lucas_vs_samuel', 'space': '32k', 'reference': 'samuel',
                      **stats(load_metric(find('samuel_ico6')), load_metric(find('lucas_ico6')))})
 
-    # native 32k map (medial wall = 0 after -cifti-separate): total loss native -> ico6 -> native
-    if args.native and os.path.exists(args.native):
-        native = load_metric(args.native)
-        cortex = native[:, 0] != 0
-        for name in ('control', *args.modes):
-            data = control if name == 'control' else load_metric(find(f'{name}_ico6'))
-            rows.append({'mode': name, 'space': '32k', 'reference': 'native (cortex only)',
-                         **stats(native[cortex], data[cortex])})
-    else:
-        print('no native 32k map given/found; skipping comparison to native')
-
     write_rows(os.path.join(args.out_dir, 'roundtrip_32k.csv'), rows)
 
 
@@ -177,7 +212,6 @@ if __name__ == '__main__':
     p.add_argument('--subject', default='101107')
     p.add_argument('--data_path', default=DEFAULT_DATA_PATH, help='folder containing resampled_icos/')
     p.add_argument('--modes', default='lucas,samuel', help='comma-separated: lucas,samuel')
-    p.add_argument('--native', default=None, help='compare only: native 32k left metric (.func.gii)')
     args = p.parse_args()
     args.modes = [m for m in args.modes.split(',') if m]
     bad = set(args.modes) - set(MODES)

@@ -20,7 +20,7 @@ import seaborn as sns
 ### PRE-TRAINING #############
 ##############################
 
-def demean(train, val, test, eps=1e-8):
+def demean(train, val, test, subject_norm, eps=1e-8):
     '''
     Per-subject z-score over cortex, then subtract the train vertex-wise mean map.
 
@@ -39,14 +39,18 @@ def demean(train, val, test, eps=1e-8):
     def subject_normalize(x):
         ## z-score each subject over its cortical positions only
         # [B, C, N, V] --> [B, 1, 1, 1]
+
+        ## always the train mean
+
         mean = (x * cortex).sum(axis=(1,2,3), keepdims=True) / n_cortex
         std = np.sqrt((((x - mean) * cortex) ** 2).sum(axis=(1,2,3), keepdims=True) / n_cortex)
         return np.where(cortex, (x - mean) / (std + eps), 0)
 
     # per-subject normalization
-    train = subject_normalize(train)
-    val = subject_normalize(val)
-    test = subject_normalize(test)
+    if subject_norm == True:
+        train = subject_normalize(train)
+        val = subject_normalize(val)
+        test = subject_normalize(test)
 
     ## take the average of each vertex across subjects (work with inter-subject vertices)
     # [B, C, N, V] --> [1, C, N, V]  (0 on the medial wall, since every subject is 0 there)
@@ -66,7 +70,7 @@ def get_dataloaders(data_path, config):
 
     bs = config['training']['bs']
     bs_val = config['training']['bs_val']
-
+    subject_norm = config['training']['subject_norm']
 
     train_data = np.load(os.path.join(data_path,'train_L_data.npy'))
     train_label = np.load(os.path.join(data_path,'train_L_labels.npy'))
@@ -80,7 +84,7 @@ def get_dataloaders(data_path, config):
     test_label = np.load(os.path.join(data_path,'test_L_labels.npy'))
     test_subjects = np.load(os.path.join(data_path, 'test_L_subjects.npy'))
     
-    train_data, val_data, test_data = demean(train_data, val_data, test_data)
+    train_data, val_data, test_data = demean(train_data, val_data, test_data, subject_norm)
 
     print("train data sample : ", train_data[0][0:10])
 

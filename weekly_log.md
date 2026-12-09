@@ -85,6 +85,11 @@ High-level development log.
 ## 1 Dec - 4 Dec: postgame metrics
 - fixed issues with experimental_log.csv
 - implemented `postgame_analysis.py` (and `postgame_analysis_copy.py`) to provide metrics; correlation, mae, and z-scoring, in brain space.
+- streamlined `recon_pipeline`
+
+## 7 Dec - 11 Dec: demeaning again
+- removed medial wall vertices from reconstruction (medial wall is always zero for all subjects, so just drags down other metrics)
+- fixed demeaning? (subject normalization should norm with respect to train mean/std, not the val or test)
 
 ---
 

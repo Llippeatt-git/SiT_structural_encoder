@@ -79,17 +79,6 @@ for name in control lucas samuel; do
     wb_command -metric-resample "${in_metric}" "${from_sphere_L}" "${to_sphere_L}" BARYCENTRIC "${out_metric}" || exit 1
 done
 
-# native 32k thickness (left hemisphere) as an outside reference; MSMAll name first, then plain
-native_metric=""
-for cifti in "${native_dir}/${subject}.corrThickness_MSMAll.32k_fs_LR.dscalar.nii" \
-             "${native_dir}/${subject}.corrThickness.32k_fs_LR.dscalar.nii"; do
-    if [[ -f "${cifti}" ]]; then
-        native_metric="${out_dir}/native-${subject}_corrThickness_32k_fs_LR.L.func.gii"
-        wb_command -cifti-separate "${cifti}" COLUMN -metric CORTEX_LEFT "${native_metric}" || native_metric=""
-        break
-    fi
-done
-
 # surfaces for viewing the 32k files in wb_view
 mkdir -p "${out_dir}/surfaces"
 for surf in sphere midthickness inflated; do
@@ -103,6 +92,6 @@ done
 ##############################
 
 python3 ./single_subject_downsample.py compare --config "${param_path}" --out_dir "${out_dir}" \
-    --subject "${subject}" ${native_metric:+--native "${native_metric}"} || exit 1
+    --subject "${subject}" || exit 1
 
 echo "Done: ${out_dir}"
