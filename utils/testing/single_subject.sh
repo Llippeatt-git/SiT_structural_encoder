@@ -22,16 +22,14 @@
 ## If both modes match the control exactly, any difference seen after training comes from
 ## the model, not from the resampling.
 ##
-## Usage: sbatch utils/testing/single_subject.sh [subject_id] [demean]
-##        subject_id default 101107; demean = 1 to demean (default 0, raw thickness)
 ## Demeaned maps are centred on 0 (SD units): view with a diverging palette (e.g. ROY-BIG-BL).
 
 repo_dir="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder"
 
 ## user specified
 param_path="${repo_dir}/config/hparams_recon.yml"
-subject="${1:-101107}"
-demean="${2:-0}"   # 1 = demean the subject as in training (uses config data.path_to_workdir/train_L_data.npy)
+subject="101107"
+demean=1   # 1 = demean the subject as in training (uses config data.path_to_workdir/train_L_data.npy)
 data_path="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/HCP_YA"   # contains resampled_icos/
 tests_root="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/resample_tests"
 
@@ -96,12 +94,13 @@ for surf in sphere midthickness inflated; do
         || echo "note: ${subject}.L.${surf}.32k_fs_LR.surf.gii not found" >&2
 done
 
+mkdir -p "${out_dir}/surfaces"
 
 ##############################
 ###  3. COMPARE            ###
 ##############################
 
 python3 ./single_subject_downsample.py compare --config "${param_path}" --out_dir "${out_dir}" \
-    --subject "${subject}" || exit 1
+    --subject "${subject}" --data_path "${data_path}" ${demean_flag}|| exit 1
 
 echo "Done: ${out_dir}"

@@ -62,7 +62,7 @@ def demean(train, val, test, subject_norm, eps=1e-8):
     train = np.where(cortex, train - vertexwise_mean_map, 0)
     val = np.where(cortex, val - vertexwise_mean_map, 0)
     test = np.where(cortex, test - vertexwise_mean_map, 0)
-    return train, val, test
+    return train, val, test, vertexwise_mean_map
 
 
 def get_dataloaders(data_path, config):
@@ -84,7 +84,7 @@ def get_dataloaders(data_path, config):
     test_label = np.load(os.path.join(data_path,'test_L_labels.npy'))
     test_subjects = np.load(os.path.join(data_path, 'test_L_subjects.npy'))
     
-    train_data, val_data, test_data = demean(train_data, val_data, test_data, subject_norm)
+    train_data, val_data, test_data, _ = demean(train_data, val_data, test_data, subject_norm)
 
     print("train data sample : ", train_data[0][0:10])
 
@@ -222,8 +222,8 @@ def save_gifti(data, filename):
     nib.save(gifti_file,filename)
 
 
-def save_reconstruction_lucas(save_folder, recons,
-                                inputs,
+def save_reconstruction_lucas(save_folder, recon,
+                                input,
                                 config,
                                 modifier=None
                                 ):
@@ -248,9 +248,8 @@ def save_reconstruction_lucas(save_folder, recons,
     indices_mesh_triangles=pd.read_csv(f'{patch_extraction_path}/triangle_indices_ico_{ico_res}_sub_ico_{ico_down_res}.csv')
 
     ## return subjects to dims [1, C, N, V] for interoperability
-    inputs = inputs[np.newaxis, :, :, :]
-    recons = recons[np.newaxis, :, :, :]
-
+    inputs = input[np.newaxis, :, :, :]
+    recons = recon[np.newaxis, :, :, :]
 
     original_sphere = np.zeros((40962,num_channels),dtype=np.float32)
     new_inputs = np.transpose(inputs,(0,2,1,3))
