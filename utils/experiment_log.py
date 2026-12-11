@@ -63,7 +63,6 @@ def hparam_summary(config):
     optimiser = (config.get('optimisation', {}) or {}).get('optimiser')
     return {
         'model' : tf.get('model'),
-        'bottleneck': tf.get('bottleneck'),
         'LR': tr.get('LR'),
         'bs': tr.get('bs'),
         'epochs': tr.get('epochs'),
@@ -75,6 +74,7 @@ def hparam_summary(config):
         'scheduler': sched.get('name'),
         'warmup_epochs': sched.get('warmup_epochs'),
         'min_lr': sched.get('min_lr'),
+        'bottleneck': tf.get('bottleneck'),
         'dim': tf.get('dim'),
         'depth': tf.get('depth'),
         'dec_depth': tf.get('dec_depth'),

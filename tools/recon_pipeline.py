@@ -24,24 +24,22 @@ from einops import rearrange
 
 from models.sit_recon_encoder import SiT
 from models.mlp_recon_autoencoder import MLPAutoencoder as MLP
+from models.samuel_autoencoder import SurfaceImageTransformer_ICArecon as Samuel_AE
 
-from torch.utils.tensorboard import SummaryWriter
+import wandb
 from scipy.stats import pearsonr
 
 from utils.utils import get_dataloaders, calculate_correlation, individual_correlation, cortex_mask, masked_mae, save_reconstruction_lucas, save_reconstruction_samuel, display_single_scatter
-from utils.experiment_log import (log_experiment, hparam_summary,
-                                  raise_on_sigterm, status_from_exception)
+from utils.experiment_log import hparam_summary
 
+#### MAKE SURE TO DELETE THIS LATER
+# apikey for wandb : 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
 
-def run(config, folder_to_save, run_record=None):
+def run(config, folder_to_save, run):
     '''
-    run_record: dict filled in as training progresses (run dir, metrics). The caller
-    appends it to experiment_log.csv, so partial results survive a crash or timeout.
+    run: wandb object to record relevant metrics + configs about a run
     '''
-    if run_record is None:
-        run_record = {}
-    metrics = run_record.setdefault('metrics', {})
-
+    
     seed = config['training'].get('seed', 42)
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -112,11 +110,12 @@ def run(config, folder_to_save, run_record=None):
     print(f'Baseline val MAE (predict train group mean for everyone): {baseline_val_mae:.6f}')
     print('A model is only learning individual structure if it beats this.')
 
-    metrics['baseline_val_mae'] = float(baseline_val_mae)
-    metrics['cortex_fraction'] = float(cortex.mean())
-    metrics['n_train'] = len(train_loader.dataset)
-    metrics['n_val'] = len(val_loader.dataset)
-    metrics['n_test'] = len(test_loader.dataset)
+    run.config['baseline_val_mae'] = float(baseline_val_mae)
+    run.config['cortex_fraction'] = float(cortex.mean())
+    run.config['n_train'] = len(train_loader.dataset)
+    run.config['n_val'] = len(val_loader.dataset)
+    run.config['n_test'] = len(test_loader.dataset)
+
 
     ##############################
     ######      LOGGING     ######
@@ -138,12 +137,6 @@ def run(config, folder_to_save, run_record=None):
     if not os.path.exists(folder_to_save_model):
         os.mkdir(folder_to_save_model)
         print('Creating folder: {}'.format(folder_to_save_model))
-
-    
-    run_record['run_dir'] = folder_to_save_model
-
-    writer = SummaryWriter(log_dir=folder_to_save_model)
-
 
     ##############################
     #######     MODEL      #######
@@ -175,10 +168,19 @@ def run(config, folder_to_save, run_record=None):
     
     if config['transformer']['model'] == 'mlp':
     
-            model = MLP(latent_dim=config['transformer']['latent_dim'],
-                        num_patches=num_patches,
-                        num_channels=config['transformer']['num_channels'],
-                        num_vertices=num_vertices)
+        model = MLP(latent_dim=config['transformer']['latent_dim'],
+                    num_patches=num_patches,
+                    num_channels=config['transformer']['num_channels'],
+                    num_vertices=num_vertices)
+
+    if config['transformer']['model'] == 'Samuel_SiT':
+
+        model = Samuel_AE(dim=config['transformer']['dim'],
+                      depth=6,
+                      heads=4,
+                      num_patches=320,
+                      num_vertices=153)
+        
     
 
     if config['training']['init_weights']=='recon':
@@ -261,7 +263,8 @@ def run(config, folder_to_save, run_record=None):
 
 
     n_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
-    metrics['n_params'] = n_params
+    
+    run.config['n_params'] = n_params
     print('Number of parameters: {:,}'.format(n_params))
     print('')
 
@@ -324,20 +327,16 @@ def run(config, folder_to_save, run_record=None):
         train_corr = np.nanmean(calculate_correlation(targets_, preds_, cortex))
         train_corr_ind = individual_correlation(targets_, preds_, group_mean, cortex)
 
-        writer.add_scalar('loss/train', train_loss, epoch + 1)
-        writer.add_scalar('mae/train', train_mae, epoch + 1)
-        writer.add_scalar('corr/train', train_corr, epoch + 1)
-        writer.add_scalar('corr_individual/train', train_corr_ind, epoch + 1)
-        writer.add_scalar('lr', optimizer.param_groups[0]['lr'], epoch + 1)
-        writer.add_scalar('grad_norm/train', grad_norm_sum / (i + 1), epoch + 1)  # mean pre-clip norm
-
-        metrics['epochs_completed'] = epoch + 1
-        metrics['final_train_loss'] = float(train_loss)
-        metrics['final_train_mae'] = float(train_mae)
-        metrics['final_train_corr'] = float(train_corr)
-        metrics['final_train_corr_individual'] = float(train_corr_ind)
-        metrics['final_grad_norm'] = float(grad_norm_sum / (i + 1))
-        metrics['final_lr'] = float(optimizer.param_groups[0]['lr'])
+        run.log(
+            {
+                'epochs_completed' : epoch + 1,
+                'train_loss': float(train_loss),
+                'train_mae': float(train_mae),
+                'train_corr': float(train_corr),
+                'grad_norm': float(grad_norm_sum / (i + 1)),
+                'lr': float(optimizer.param_groups[0]['lr']),
+            }
+        )
 
         # ---------------- VALIDATION ----------------
         if (epoch + 1) % val_epoch == 0 or epoch == epochs - 1:
@@ -373,11 +372,6 @@ def run(config, folder_to_save, run_record=None):
             val_corr = np.nanmean(calculate_correlation(val_targets_, val_preds_, cortex))
             val_corr_ind = individual_correlation(val_targets_, val_preds_, group_mean, cortex)
 
-            writer.add_scalar('loss/val', val_loss, epoch + 1)
-            writer.add_scalar('mae/val', val_mae, epoch + 1)
-            writer.add_scalar('corr/val', val_corr, epoch + 1)
-            writer.add_scalar('corr_individual/val', val_corr_ind, epoch + 1)
-
             print(
                 f'Epoch {epoch + 1}/{epochs} | '
                 f'Train loss: {train_loss:.6f} | '
@@ -390,10 +384,13 @@ def run(config, folder_to_save, run_record=None):
                 f'Val indiv corr: {val_corr_ind:.6f}'
             )
 
-            metrics['final_val_loss'] = float(val_loss)
-            metrics['final_val_mae'] = float(val_mae)
-            metrics['final_val_corr'] = float(val_corr)
-            metrics['final_val_corr_individual'] = float(val_corr_ind)
+            run.log(
+                {
+                    'val_loss': float(val_loss),
+                    'val_mae': float(val_mae),
+                    'val_corr': float(val_corr)
+                }
+            )
 
             # Save the best model
             if val_corr > best_corr:
@@ -402,15 +399,16 @@ def run(config, folder_to_save, run_record=None):
                 best_epoch = epoch + 1
                 best_corr_ind = val_corr_ind
 
-                metrics['best_epoch'] = best_epoch
-                metrics['best_val_mae'] = float(best_mae)
-                metrics['best_val_corr'] = float(best_corr)
-                metrics['best_val_corr_individual'] = float(best_corr_ind)
-
                 torch.save(
                     model.state_dict(),
                     os.path.join(folder_to_save_model, 'best_model.pth')
                 )
+
+    run.log({
+        'best_epoch': best_epoch + 1,
+        'best_mae': best_mae,
+        'best_corr': best_corr,
+    })
 
     if best_epoch is None:
         raise RuntimeError("No valid best model was selected.")
@@ -432,8 +430,6 @@ def run(config, folder_to_save, run_record=None):
 
     with open(os.path.join(folder_to_save_model,'hparams.yml'), 'w') as yaml_file:
         yaml.dump(config, yaml_file)
-
-    writer.close()
 
     # This file intentionally represents the last epoch, not the best.
     torch.save(
@@ -488,6 +484,14 @@ def run(config, folder_to_save, run_record=None):
                     num_patches=num_patches,
                     num_channels=config['transformer']['num_channels'],
                     num_vertices=num_vertices)
+
+    if config['transformer']['model'] == 'Samuel_SiT':
+
+        test_model = Samuel_AE(dim=config['transformer']['dim'],
+                      depth=6,
+                      heads=4,
+                      num_patches=320,
+                      num_vertices=153)
 
     print('**** loading checkpoint ****')
     test_model.load_state_dict(torch.load(os.path.join(folder_to_save_model,'best_model.pth'), map_location=device))
@@ -549,14 +553,13 @@ def run(config, folder_to_save, run_record=None):
 
 
 
-
-    metrics['n_test'] = int(len(test_corr))
-    metrics['test_mae'] = float(test_mae)
-    metrics['test_corr_mean'] = float(np.nanmean(test_corr))
-    metrics['test_corr_median'] = float(np.nanmedian(test_corr))
-    metrics['test_corr_min'] = float(np.nanmin(test_corr))
-    metrics['test_corr_max'] = float(np.nanmax(test_corr))
-    metrics['test_corr_individual'] = float(np.nanmean(test_corr_ind))
+    run.log({
+        'test_mae': float(test_mae),
+        'test_corr_mean': float(np.nanmean(test_corr)),
+        'test_corr_median': float(np.nanmedian(test_corr)),
+        'test_corr_min': float(np.nanmin(test_corr)),
+        'test_corr_max': float(np.nanmax(test_corr)),
+    })
 
     df = pd.DataFrame({'subject': np.arange(len(test_corr)), 'corr': test_corr})
     df.to_csv(f'{bulk_data_folder}/subject_correlations.csv', index=False)
@@ -587,8 +590,9 @@ def run(config, folder_to_save, run_record=None):
 
         subject = s[idx][0]
         print(subject)
-        metrics[f'{name}_subject'] = int(subject)
-        metrics[f'{name}_corr'] = corr_value
+
+        run.log({f'{name}_subject': int(subject),
+                 f'{name}_corr': corr_value})
 
         np.save(f"{specific_recons}/{name}_target_subj-{subject}-.npy", target_brain_data)
         np.save(f"{specific_recons}/{name}_recon_subj-{subject}-.npy", recon_brain_data)
@@ -605,6 +609,9 @@ def run(config, folder_to_save, run_record=None):
         elif resample_paradigm == "samuel":
             save_reconstruction_samuel(folder_to_save, recon_brain_data, target_brain_data, subject, config, brain_modifier)
 
+
+    ## w&b run stuff
+    run.finish()
 
 if __name__ == '__main__':
 
@@ -629,25 +636,16 @@ if __name__ == '__main__':
         config = yaml.safe_load(f)
           
 
+    run_record = wandb.init(
+        entity="PersonomicsLab",
+        project="new_project_1",
+        config=hparam_summary(config),
+    )
           
     # One record per run goes to experiment_log.csv, including failed/killed runs.
-    run_record = {
-        'status': 'running',
-        'hparams': hparam_summary(config),
-        'metrics': {},
-        'config_file': os.path.abspath(config_file),
-        'out_dir': os.path.abspath(out_dir),
-        'run_dir': None,
-    }
-    raise_on_sigterm()
-    start = time.time()
+
     try:
         run(config, out_dir, run_record)
-        run_record['status'] = 'completed'
     except BaseException as e:
-        run_record['status'] = status_from_exception(e)
-        run_record['error'] = f'{type(e).__name__}: {e}'
+        print(f'{type(e).__name__}: {e}')
         raise
-    finally:
-        run_record['duration_s'] = round(time.time() - start, 1)
-        log_experiment(run_record, config.get('logging', {}).get('experiment_log'))

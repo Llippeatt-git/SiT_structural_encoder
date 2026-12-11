@@ -6,4 +6,4 @@ models/__pycache__/*
 data/*
 tools/wandb/*
 tools/__pycache__/*
-utils/wandb/*
+utils/testing/wandb/*

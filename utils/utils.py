@@ -108,7 +108,7 @@ def get_dataloaders(data_path, config):
     train_loader = torch.utils.data.DataLoader(train_data_dataset,
                                                     batch_size = bs,
                                                     shuffle=True,
-                                                    num_workers=16)
+                                                    num_workers=1)
     
     val_data_dataset = torch.utils.data.TensorDataset(torch.from_numpy(val_data).float(),
                                                       torch.from_numpy(val_label).float(),
@@ -118,7 +118,7 @@ def get_dataloaders(data_path, config):
     val_loader = torch.utils.data.DataLoader(val_data_dataset,
                                             batch_size = bs_val,
                                             shuffle=False,
-                                            num_workers=16)
+                                            num_workers=1)
 
     test_data_dataset = torch.utils.data.TensorDataset(torch.from_numpy(test_data).float(),
                                                        torch.from_numpy(test_label).float(),
@@ -127,7 +127,7 @@ def get_dataloaders(data_path, config):
     test_loader = torch.utils.data.DataLoader(test_data_dataset,
                                             batch_size = bs_val,
                                             shuffle=False,
-                                            num_workers=16)
+                                            num_workers=1)
     
     return train_loader, val_loader, test_loader
 
