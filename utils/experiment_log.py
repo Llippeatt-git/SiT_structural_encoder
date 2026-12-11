@@ -55,6 +55,8 @@ def _clean(value):
     return str(value)
 
 
+### TODO: find the best configs to present for wandb later
+
 def hparam_summary(config):
     '''The hyperparameters worth comparing across runs (full config stays in hparams.yml).'''
     tr = config.get('training', {}) or {}
@@ -81,11 +83,9 @@ def hparam_summary(config):
         'heads': tf.get('heads'),
         'mlp_dim': tf.get('mlp_dim'),
         'latent_dim': tf.get('latent_dim'),
-        'pool': tf.get('pool'),
         'dropout': tf.get('dropout'),
         'ico_res': (config.get('mesh_resolution', {}) or {}).get('ico_res'),
         'ico_down_res': (config.get('mesh_resolution', {}) or {}).get('ico_down_res'),
-        'data_path': (config.get('data', {}) or {}).get('path_to_workdir'),
     }
 
 

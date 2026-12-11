@@ -294,8 +294,7 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
                         depth=6,
                         heads=4,
                         num_patches=320,
-                        latent_dim=4950, #parcellation
-                        num_channels=15,
+                        num_channels=1,
                         num_vertices=153,
                         dim_head=64,
                         dropout=0.1,
@@ -331,10 +330,10 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
 
     def encode(self, img):
         out, latent = self.encoder(img) #out is BxCxPxV, latent is BxPxD=384, or what ever the latent dim is 384 is from SiT so arbitraty for BGT
-        return out, latent
+        return out, latent 
     
     def forward(self, img):
-        x = self.to_patch_embedding(img)
+        x = self.to_patch_embedding(img) # (B, C, P, V) -> (B, P, )
 
         x += self.pos_embedding
         x = self.dropout(x)
@@ -353,7 +352,7 @@ class SurfaceImageTransformer_ICArecon_linear(nn.Module):
                         heads=4,
                         num_patches=320,
                         latent_dim=4950, #parcellation
-                        num_channels=15,
+                        num_channels=1,
                         num_vertices=153,
                         dim_head=64,
                         dropout=0.1,

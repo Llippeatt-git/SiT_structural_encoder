@@ -16,12 +16,8 @@ sys.path.append('../../')
 from einops.layers.torch import Rearrange
 from einops import rearrange
 
-from models.samuel_autoencoder import SurfaceImageTransformer
+from models.samuel_autoencoder import SurfaceImageTransformer_ICArecon
 from utils import get_dataloaders, calculate_correlation, display_single_scatter
-
-
-
-device = torch.device("cuda:{}".format(gpu) if torch.cuda.is_available() else "cpu")
 
 
 def main(config):
@@ -38,38 +34,9 @@ def main(config):
     data_path = "/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/HCP_YA"
     train_loader, val_loader, test_loader = get_dataloaders(data_path, config)
 
-    model = SurfaceImageTransformer(
-                        dim=dim, 
-                        depth=depth,
-                        heads=heads,
-                        num_patches = 320,
-                        latent_dim = latent_dim, #parcellation
-                        num_channels = 1,
-                        num_vertices = 153,
-                        dim_head = dim_head,
-                        dropout = dropout,
-                        emb_dropout = emb_dropout,
-                        )
-
-    epochs = 1
-    for epoch in range(epochs):
-
-        # ---------------- TRAINING ----------------
-        model.train()
-
-        targets_ = []
-        preds_ = []
-        train_loss_sum = 0.0
-        grad_norm_sum = 0.0
-
-        for i, data in enumerate(train_loader):
-            inputs, labels, _ = data[0].to(device).float(), data[1].to(device).float(), data[2].to(device).float()
-            
-
-            outputs = model(inputs)
-
-            print(outputs[0].shape)
-            break
+    with torch.device("meta"):
+        m = SurfaceImageTransformer_ICArecon(dim=192, depth=6, heads=4, num_patches=320, num_vertices=153, num_channels=1)
+        print(sum(p.numel() for p in m.parameters()) / 1e9, "B params")
 
 
 if __name__ == "__main__":
