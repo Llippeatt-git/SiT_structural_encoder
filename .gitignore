@@ -4,3 +4,5 @@ models/MSG3D/__pycache__/*
 logs/*
 models/__pycache__/*
 data/*
+tools/wandb/*
+tools/__pycache__/*
