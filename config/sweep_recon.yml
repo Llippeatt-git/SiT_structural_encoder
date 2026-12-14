@@ -5,9 +5,10 @@
 ## hparams_recon.yml (training -> LR becomes config['training']['LR']). Everything not listed
 ## here (epochs, bs, depth, ...) comes from hparams_recon.yml.
 ##
-## Create the sweep once (login node, from the repo root):
-##   wandb sweep --entity PersonomicsLab --project new_project_1 config/sweep_recon.yml
-## then start agents with:  sbatch --array=0-7 run_sweep.sh <the sweep id it prints>
+## Start a new sweep and its agents in one step (see run_sweep.sh):
+##   sbatch run_sweep.sh
+## Add agents to an existing sweep:
+##   sbatch --array=0-7 run_sweep.sh PersonomicsLab/new_project_1/<sweep_id>
 
 program: recon_pipeline.py      # agents run from tools/ (run_sweep.sh cd's there)
 command:

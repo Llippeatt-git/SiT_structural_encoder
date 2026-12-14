@@ -323,27 +323,34 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
             nn.Linear(num_patches*dim, num_channels*num_patches*num_vertices)
         )
 
+        # (B, C*P*V) -> (B, C, P, V). Same (v c) ordering as to_patch_embedding, so
+        # channel/vertex values land back where they came from when num_channels > 1.
+        self.to_image = Rearrange('b (n v c) -> b c n v',
+                                  n=num_patches, v=num_vertices, c=num_channels)
+
     def _reset_parameters(self):
         for p in self.parameters():
             if p.dim() > 1:
                 nn.init.xavier_uniform_(p)
 
     def encode(self, img):
-        out, latent = self.encoder(img) #out is BxCxPxV, latent is BxPxD=384, or what ever the latent dim is 384 is from SiT so arbitraty for BGT
-        return out, latent 
-    
-    def forward(self, img):
-        x = self.to_patch_embedding(img) # (B, C, P, V) -> (B, P, )
+        # (B, C, P, V) -> latent (B, P*D)
+        x = self.to_patch_embedding(img) # (B, C, P, V) -> (B, P, D)
 
-        x += self.pos_embedding
+        x = x + self.pos_embedding
         x = self.dropout(x)
 
         x = self.transformer(x)
-        latent = self.to_latent(x) # collapses into a vector to extract mean and var
+        return self.to_latent(x) # (B, P, D) -> (B, P*D)
 
-        final_x = self.mlp_head(latent)
+    def decode(self, latent):
+        # latent (B, P*D) -> reconstruction (B, C, P, V), same shape as the input
+        return self.to_image(self.mlp_head(latent))
 
-        return final_x, latent
+    def forward(self, img):
+        # returns only the reconstruction, shaped like img, so the training pipeline can
+        # use model(inputs) directly; call encode() for the latent
+        return self.decode(self.encode(img))
 
 class SurfaceImageTransformer_ICArecon_linear(nn.Module):
     def __init__(self, *,
