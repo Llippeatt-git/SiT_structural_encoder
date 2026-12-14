@@ -32,12 +32,45 @@ from scipy.stats import pearsonr
 from utils.utils import get_dataloaders, calculate_correlation, individual_correlation, cortex_mask, masked_mae, save_reconstruction_lucas, save_reconstruction_samuel, display_single_scatter
 from utils.experiment_log import hparam_summary
 
-#### MAKE SURE TO DELETE THIS LATER
-# apikey for wandb : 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
 
-def run(config, folder_to_save, run):
+def _set_nested(d, path, value):
+    for k in path[:-1]:
+        d = d.setdefault(k, {})
+    d[path[-1]] = value
+
+
+def apply_sweep_overrides(config, sweep_cfg):
+    '''
+    Write the values a W&B sweep chose back into the nested YAML config.
+
+    Sweep parameters are named after their place in hparams_recon.yml, either nested
+    (training: {parameters: {LR: ...}}) or dotted ("training.LR"). Only keys whose first
+    part is a top-level section of the YAML are used, so the flat hparam_summary() keys
+    that wandb.init also holds are left alone. Returns the list of paths that changed.
+    '''
+    changed = []
+
+    def walk(prefix, value):
+        if isinstance(value, dict):
+            for k, v in value.items():
+                walk(prefix + [k], v)
+        else:
+            _set_nested(config, prefix, value)
+            changed.append('.'.join(prefix))
+
+    for key, value in sweep_cfg.items():
+        path = key.split('.')
+        if path[0] not in config or not isinstance(config[path[0]], dict):
+            continue
+        walk(path, value)
+
+    return changed
+
+
+def run(config, folder_to_save, run, sweep=False):
     '''
     run: wandb object to record relevant metrics + configs about a run
+    sweep: train and validate only (no test set, no reconstruction export), for W&B sweeps
     '''
     
     seed = config['training'].get('seed', 42)
@@ -59,6 +92,7 @@ def run(config, folder_to_save, run):
     bs = config['training']['bs']
     bs_val = config['training']['bs_val']
     dim = config['transformer']['dim']
+    config['transformer']['mlp_dim'] = dim * 4
 
     folder_to_save_model = config['logging']['folder_to_save_model']
     
@@ -133,6 +167,10 @@ def run(config, folder_to_save, run):
     folder_to_save_model = os.path.join(folder_to_save_model,date)
 
     folder_to_save_model = f"{folder_to_save_model}-epoch_{epochs}-LR_{LR}-dims_{dim}-optim_{config['optimisation']['optimiser']}"
+
+    # parallel sweep trials can start in the same second: keep their checkpoints apart
+    if sweep:
+        folder_to_save_model = f"{folder_to_save_model}-run_{run.id}"
 
     if not os.path.exists(folder_to_save_model):
         os.mkdir(folder_to_save_model)
@@ -437,6 +475,13 @@ def run(config, folder_to_save, run):
         os.path.join(folder_to_save_model, 'model_final.pth')
     )
 
+    # Sweep trials stop here: hyperparameters are chosen on validation only. Run the
+    # full pipeline (run_recon_pipeline.sh) on the winning config to get test results.
+    if sweep:
+        print(f'Sweep mode: skipping testing. Checkpoints in {folder_to_save_model}')
+        run.finish()
+        return
+
     ##############################
     ####  TEST PREPROCESSING  ####
     ##############################
@@ -617,35 +662,51 @@ if __name__ == '__main__':
 
 
     parser = argparse.ArgumentParser(description='E2E reconstruction pipeline')
-    parser.add_argument('--out_dir', type=str, required=True,
-                        help='folder to write the .shape.gii files into')
-    
-    
+    parser.add_argument('--out_dir', type=str, default=None,
+                        help='folder to write the .shape.gii files into (required unless --sweep)')
+
+
     parser.add_argument('--config', type=str, default='../config/hparams_recon.yml',
                         help='path where the configs are stored')
-    
+
+    parser.add_argument('--sweep', action='store_true',
+                        help='W&B sweep trial: apply the sweep\'s hyperparameters on top of --config, '
+                             'train + validate only (no testing or reconstruction export)')
+
 
     args = parser.parse_args()
     out_dir = args.out_dir
     config_file = args.config
 
-    # create the output folder up front, so a bad path fails before training rather than after
-    os.makedirs(out_dir, exist_ok=True)
+    if out_dir is None and not args.sweep:
+        parser.error('--out_dir is required unless --sweep is given')
 
     with open(config_file) as f:
         config = yaml.safe_load(f)
-          
 
+
+    # Under `wandb agent`, the sweep's entity/project and hyperparameters take precedence.
     run_record = wandb.init(
         entity="PersonomicsLab",
         project="new_project_1",
         config=hparam_summary(config),
     )
-          
+
+    if args.sweep:
+        changed = apply_sweep_overrides(config, dict(run_record.config))
+        print('Sweep overrides: ' + (', '.join(changed) if changed else 'none'))
+        # show the values actually used in the W&B table (base yml + sweep)
+        run_record.config.update(hparam_summary(config), allow_val_change=True)
+        if out_dir is None:
+            out_dir = os.path.join(config['logging']['folder_to_save_recons'], 'sweeps', run_record.id)
+
+    # create the output folder up front, so a bad path fails before training rather than after
+    os.makedirs(out_dir, exist_ok=True)
+
     # One record per run goes to experiment_log.csv, including failed/killed runs.
 
     try:
-        run(config, out_dir, run_record)
+        run(config, out_dir, run_record, sweep=args.sweep)
     except BaseException as e:
         print(f'{type(e).__name__}: {e}')
         raise

@@ -1,0 +1,59 @@
+## W&B sweep over the SiT reconstruction model.
+##
+## Each trial runs tools/recon_pipeline.py --sweep: hparams_recon.yml is the base config and
+## only the parameters below are changed. Parameters are nested the same way as in
+## hparams_recon.yml (training -> LR becomes config['training']['LR']). Everything not listed
+## here (epochs, bs, depth, ...) comes from hparams_recon.yml.
+##
+## Create the sweep once (login node, from the repo root):
+##   wandb sweep --entity PersonomicsLab --project new_project_1 config/sweep_recon.yml
+## then start agents with:  sbatch --array=0-7 run_sweep.sh <the sweep id it prints>
+
+program: recon_pipeline.py      # agents run from tools/ (run_sweep.sh cd's there)
+command:
+  - ${env}
+  - python3
+  - ${program}
+  - --config
+  - ../config/hparams_recon.yml
+  - --sweep
+
+method: bayes
+metric:
+  name: val_corr                # the best checkpoint is also chosen on val_corr
+  goal: maximize
+
+parameters:
+  training:
+    parameters:
+      LR:
+        distribution: log_uniform_values
+        min: 3.0e-5
+        max: 1.0e-3
+  AdamW:
+    parameters:
+      weight_decay:
+        values: [0.0, 0.01, 0.05]
+  transformer:
+    parameters:
+      dim:                      # mlp_dim follows as 4 * dim
+        values: [192, 384]
+      latent_dim:
+        values: [768, 1536]
+      bottleneck_k:
+        values: [8, 12, 16]
+      dropout:
+        values: [0.0, 0.1, 0.2]
+      emb_dropout:
+        values: [0.1, 0.3]
+  scheduler:
+    parameters:
+      warmup_epochs:
+        values: [0, 5, 10]
+
+## Stop clearly bad trials early. val_corr is logged every val_epoch (2) epochs, and
+## Hyperband counts metric logs, so min_iter: 10 means no trial is stopped before ~epoch 20
+## (well past the longest warmup).
+early_terminate:
+  type: hyperband
+  min_iter: 10

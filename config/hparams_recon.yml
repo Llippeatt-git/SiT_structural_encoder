@@ -41,7 +41,6 @@ transformer:
   dec_depth: 4 # 1 2 4 
   heads: 6 #3, 6, 12
   latent_dim: 1536
-  mlp_dim: 768 #768, 1536, 3072 ## 4*dim according to DeiT
   pool: 'cls'  # or 'mean'
   num_classes: 1
   num_channels: 1
@@ -51,6 +50,7 @@ transformer:
   model: SiT
   bottleneck: 'spatial'  # 'cls' = original single-token latent (collapses on demeaned data); 'spatial' = latent built from all patch tokens
   bottleneck_k: 12     # spatial only: numbers kept per patch before the latent projection (320*k -> latent_dim)
+  #mlp_dim: 768 #768, 1536, 3072 ## 4*dim according to DeiT
 
 optimisation:
   optimiser: AdamW #Adam, AdamW, SGD
