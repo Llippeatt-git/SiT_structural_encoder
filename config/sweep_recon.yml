@@ -47,10 +47,6 @@ parameters:
         values: [0.0, 0.1, 0.2]
       emb_dropout:
         values: [0.1, 0.3]
-  scheduler:
-    parameters:
-      warmup_epochs:
-        values: [0, 5, 10]
 
 ## Stop clearly bad trials early. val_corr is logged every val_epoch (2) epochs, and
 ## Hyperband counts metric logs, so min_iter: 10 means no trial is stopped before ~epoch 20

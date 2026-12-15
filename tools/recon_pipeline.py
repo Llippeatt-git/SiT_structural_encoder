@@ -45,8 +45,9 @@ def apply_sweep_overrides(config, sweep_cfg):
 
     Sweep parameters are named after their place in hparams_recon.yml, either nested
     (training: {parameters: {LR: ...}}) or dotted ("training.LR"). Only keys whose first
-    part is a top-level section of the YAML are used, so the flat hparam_summary() keys
-    that wandb.init also holds are left alone. Returns the list of paths that changed.
+    part is a top-level section of the YAML are used. A value may only replace a single
+    setting, never a whole section: that would mean a non-sweep key slipped in.
+    Returns the list of paths that changed.
     '''
     changed = []
 
@@ -55,6 +56,14 @@ def apply_sweep_overrides(config, sweep_cfg):
             for k, v in value.items():
                 walk(prefix + [k], v)
         else:
+            existing = config
+            for k in prefix:
+                existing = existing.get(k) if isinstance(existing, dict) else None
+            if isinstance(existing, dict):
+                raise ValueError(
+                    f"sweep value {value!r} for '{'.'.join(prefix)}' would replace a whole config "
+                    f"section; sweep parameters must name a single setting, e.g. "
+                    f"'{'.'.join(prefix)}.<key>'")
             _set_nested(config, prefix, value)
             changed.append('.'.join(prefix))
 
@@ -686,17 +695,24 @@ if __name__ == '__main__':
 
 
     # Under `wandb agent`, the sweep's entity/project and hyperparameters take precedence.
+    # In sweep mode, init WITHOUT our own config, so run.config holds only the sweep's
+    # choices. Passing hparam_summary() here would mix its flat keys in, and one of them
+    # ('scheduler': 'warmup_cosine') has the same name as a YAML section, so it would be
+    # read as an override and replace config['scheduler'] with a string.
     run_record = wandb.init(
         entity="PersonomicsLab",
         project="new_project_1",
-        config=hparam_summary(config),
+        config=None if args.sweep else hparam_summary(config),
     )
 
     if args.sweep:
-        changed = apply_sweep_overrides(config, dict(run_record.config))
+        sweep_params = dict(run_record.config)
+        changed = apply_sweep_overrides(config, sweep_params)
         print('Sweep overrides: ' + (', '.join(changed) if changed else 'none'))
-        # show the values actually used in the W&B table (base yml + sweep)
-        run_record.config.update(hparam_summary(config), allow_val_change=True)
+        # show the values actually used in the W&B table (base yml + sweep); skip summary
+        # keys that clash with a swept section name, so the sweep's own values stay visible
+        summary = {k: v for k, v in hparam_summary(config).items() if k not in sweep_params}
+        run_record.config.update(summary, allow_val_change=True)
         if out_dir is None:
             out_dir = os.path.join(config['logging']['folder_to_save_recons'], 'sweeps', run_record.id)
 
