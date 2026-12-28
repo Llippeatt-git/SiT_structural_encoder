@@ -63,30 +63,56 @@ def hparam_summary(config):
     tf = config.get('transformer', {}) or {}
     sched = config.get('scheduler', {}) or {}
     optimiser = (config.get('optimisation', {}) or {}).get('optimiser')
-    return {
-        'model' : tf.get('model'),
-        'LR': tr.get('LR'),
-        'bs': tr.get('bs'),
-        'epochs': tr.get('epochs'),
-        'loss': tr.get('loss'),
-        'seed': tr.get('seed'),
-        'grad_clip': tr.get('grad_clip'),
-        'optimiser': optimiser,
-        'weight_decay': (config.get(optimiser, {}) or {}).get('weight_decay') if optimiser else None,
-        'scheduler': sched.get('name'),
-        'warmup_epochs': sched.get('warmup_epochs'),
-        'min_lr': sched.get('min_lr'),
-        'bottleneck': tf.get('bottleneck'),
-        'dim': tf.get('dim'),
-        'depth': tf.get('depth'),
-        'dec_depth': tf.get('dec_depth'),
-        'heads': tf.get('heads'),
-        'mlp_dim': tf.get('mlp_dim'),
-        'latent_dim': tf.get('latent_dim'),
-        'dropout': tf.get('dropout'),
-        'ico_res': (config.get('mesh_resolution', {}) or {}).get('ico_res'),
-        'ico_down_res': (config.get('mesh_resolution', {}) or {}).get('ico_down_res'),
-    }
+
+    if config['transformer']['model'] == "SiT":
+        return {
+            'model' : tf.get('model'),
+            'LR': tr.get('LR'),
+            'bs': tr.get('bs'),
+            'num_epochs': tr.get('epochs'),
+            'loss': tr.get('loss'),
+            'seed': tr.get('seed'),
+            'grad_clip': tr.get('grad_clip'),
+            'optimiser': optimiser,
+            'weight_decay': (config.get(optimiser, {}) or {}).get('weight_decay') if optimiser else None,
+            'scheduler': sched.get('name'),
+            'warmup_epochs': sched.get('warmup_epochs'),
+            'min_lr': sched.get('min_lr'),
+            'bottleneck': tf.get('bottleneck'),
+            'dim': tf.get('dim'),
+            'depth': tf.get('depth'),
+            'dec_depth': tf.get('dec_depth'),
+            'heads': tf.get('heads'),
+            'mlp_dim': tf.get('mlp_dim'),
+            'latent_dim': tf.get('latent_dim'),
+            'dropout': tf.get('dropout'),
+            'ico_res': (config.get('mesh_resolution', {}) or {}).get('ico_res'),
+            'ico_down_res': (config.get('mesh_resolution', {}) or {}).get('ico_down_res'),
+            }
+    if config['transformer']['model'] == "Samuel_SiT":
+        return {
+                'model' : tf.get('model'),
+                'LR': tr.get('LR'),
+                'bs': tr.get('bs'),
+                'num_epochs': tr.get('epochs'),
+                'loss': tr.get('loss'),
+                'seed': tr.get('seed'),
+                'grad_clip': tr.get('grad_clip'),
+                'optimiser': optimiser,
+                'weight_decay': (config.get(optimiser, {}) or {}).get('weight_decay') if optimiser else None,
+                'scheduler': sched.get('name'),
+                'warmup_epochs': sched.get('warmup_epochs'),
+                'min_lr': sched.get('min_lr'),
+                'dim': tf.get('dim'),
+                'depth': tf.get('depth'),
+                'heads': tf.get('heads'),
+                'dim_head': tf.get('dim_head'),
+                'dropout': tf.get('dropout'),
+                'emb_dropout': tf.get('emb_dropout'),
+                'ico_res': (config.get('mesh_resolution', {}) or {}).get('ico_res'),
+                'ico_down_res': (config.get('mesh_resolution', {}) or {}).get('ico_down_res'),
+                }
+    
 
 
 def _flatten(record, prefix=''):

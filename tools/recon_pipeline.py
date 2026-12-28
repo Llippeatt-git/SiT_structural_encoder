@@ -25,7 +25,7 @@ from einops import rearrange
 from models.sit_recon_encoder import SiT
 from models.mlp_recon_autoencoder import MLPAutoencoder as MLP
 from models.samuel_autoencoder import SurfaceImageTransformer_ICArecon as Samuel_AE
-
+from models.lucas_autoencoder import SiT as LuSiT
 import wandb
 from scipy.stats import pearsonr
 
@@ -102,6 +102,8 @@ def run(config, folder_to_save, run, sweep=False):
     bs_val = config['training']['bs_val']
     dim = config['transformer']['dim']
     config['transformer']['mlp_dim'] = dim * 4
+
+
 
     folder_to_save_model = config['logging']['folder_to_save_model']
     
@@ -223,10 +225,27 @@ def run(config, folder_to_save, run, sweep=False):
     if config['transformer']['model'] == 'Samuel_SiT':
 
         model = Samuel_AE(dim=config['transformer']['dim'],
-                      depth=6,
-                      heads=4,
-                      num_patches=320,
-                      num_vertices=153)
+                      depth=config['transformer']['depth'],
+                      heads=config['transformer']['heads'],
+                      num_patches=num_patches,
+                      num_vertices=num_vertices,
+                      dim_head=config['transformer']['dim_head'],
+                      dropout=config['transformer']['dropout'],
+                      emb_dropout=config['transformer']['emb_dropout'])
+
+    if config['transformer']['model'] == 'Lucas_SiT':
+    
+            model = LuSiT(dim=config['transformer']['dim'],
+                          depth=config['transformer']['depth'],
+                          heads=config['transformer']['heads'],
+                          latent_dim=config['transformer']['latent_dim'],
+                          num_patches=num_patches,
+                          num_channels=config['transformer']['num_channels'],
+                          num_vertices=num_vertices,
+                          dim_head=config['transformer']['dim_head'],
+                          dropout=config['transformer']['dropout'],
+                          emb_dropout=config['transformer']['emb_dropout'],
+                          bottleneck_k=config['transformer'].get('bottleneck_k', 8))
         
     
 
@@ -257,7 +276,8 @@ def run(config, folder_to_save, run, sweep=False):
         print('using AdamW optimiser')
         optimizer = optim.AdamW(model.parameters(),
                                 lr=LR,
-                                weight_decay=config['AdamW']['weight_decay'])
+                                weight_decay=config['AdamW']['weight_decay'],
+                                fused=config['AdamW']['fused'],)
     else:
         raise ValueError(f"optimiser '{config['optimisation']['optimiser']}' not implemented")
 
@@ -542,10 +562,28 @@ def run(config, folder_to_save, run, sweep=False):
     if config['transformer']['model'] == 'Samuel_SiT':
 
         test_model = Samuel_AE(dim=config['transformer']['dim'],
-                      depth=6,
-                      heads=4,
-                      num_patches=320,
-                      num_vertices=153)
+                    depth=config['transformer']['depth'],
+                    heads=config['transformer']['heads'],
+                    num_patches=num_patches,
+                    num_vertices=num_vertices,
+                    dim_head=config['transformer']['dim_head'],
+                    dropout=config['transformer']['dropout'],
+                    emb_dropout=config['transformer']['emb_dropout'])
+
+    if config['transformer']['model'] == 'Lucas_SiT':
+        
+        test_model = LuSiT(dim=config['transformer']['dim'],
+                        depth=config['transformer']['depth'],
+                        heads=config['transformer']['heads'],
+                        latent_dim=config['transformer']['latent_dim'],
+                        num_patches=num_patches,
+                        num_channels=config['transformer']['num_channels'],
+                        num_vertices=num_vertices,
+                        dim_head=config['transformer']['dim_head'],
+                        dropout=config['transformer']['dropout'],
+                        emb_dropout=config['transformer']['emb_dropout'],
+                        bottleneck_k=config['transformer'].get('bottleneck_k', 8))
+
 
     print('**** loading checkpoint ****')
     test_model.load_state_dict(torch.load(os.path.join(folder_to_save_model,'best_model.pth'), map_location=device))
