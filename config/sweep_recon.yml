@@ -21,7 +21,7 @@ command:
 
 method: bayes
 metric:
-  name: val_corr                # the best checkpoint is also chosen on val_corr
+  name: val_corr 
   goal: maximize
 
 parameters:
@@ -37,7 +37,7 @@ parameters:
         values: [0.0, 0.01, 0.05]
   transformer:
     parameters:
-      dim:                      # mlp_dim follows as 4 * dim
+      dim:  
         values: [192, 384]
       latent_dim:
         values: [768, 1536]
@@ -48,9 +48,6 @@ parameters:
       emb_dropout:
         values: [0.1, 0.3]
 
-## Stop clearly bad trials early. val_corr is logged every val_epoch (2) epochs, and
-## Hyperband counts metric logs, so min_iter: 10 means no trial is stopped before ~epoch 20
-## (well past the longest warmup).
 early_terminate:
   type: hyperband
   min_iter: 10

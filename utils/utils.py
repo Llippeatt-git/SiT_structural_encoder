@@ -67,7 +67,7 @@ def demean(train, val, test, subject_norm, eps=1e-8):
 
 def get_dataloaders(data_path, config):
     # loading and normalizing already processed and patched cortical surfaces. 
-
+    num_workers = config['training']['num_workers']
     bs = config['training']['bs']
     bs_val = config['training']['bs_val']
     subject_norm = config['training']['subject_norm']
@@ -108,7 +108,7 @@ def get_dataloaders(data_path, config):
     train_loader = torch.utils.data.DataLoader(train_data_dataset,
                                                     batch_size = bs,
                                                     shuffle=True,
-                                                    num_workers=1)
+                                                    num_workers=num_workers)
     
     val_data_dataset = torch.utils.data.TensorDataset(torch.from_numpy(val_data).float(),
                                                       torch.from_numpy(val_label).float(),
@@ -118,7 +118,7 @@ def get_dataloaders(data_path, config):
     val_loader = torch.utils.data.DataLoader(val_data_dataset,
                                             batch_size = bs_val,
                                             shuffle=False,
-                                            num_workers=1)
+                                            num_workers=num_workers)
 
     test_data_dataset = torch.utils.data.TensorDataset(torch.from_numpy(test_data).float(),
                                                        torch.from_numpy(test_label).float(),
@@ -127,7 +127,7 @@ def get_dataloaders(data_path, config):
     test_loader = torch.utils.data.DataLoader(test_data_dataset,
                                             batch_size = bs_val,
                                             shuffle=False,
-                                            num_workers=1)
+                                            num_workers=num_workers)
     
     return train_loader, val_loader, test_loader
 

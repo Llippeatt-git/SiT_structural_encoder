@@ -9,8 +9,6 @@ mesh_resolution:
 
 data:
   path_to_workdir: /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/HCP_YA
-  task: scan_age #scan_age # birth_age
-  testing_task: sex
 
 logging:
   folder_to_save_model: /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT
@@ -21,6 +19,7 @@ training:
   LR: 0.0003
   bs: 32
   bs_val: 1 #always 1
+  num_workers: 0
   epochs: 100
   gpu: 0
   loss: mse #mse, l1
@@ -38,7 +37,7 @@ testing:
 transformer:
   dim: 192 #192, 384, 768
   depth: 12 #12, 12, 12
-  dec_depth: 4 # 1 2 4 
+  dec_depth: 12 # 1 2 4 
   heads: 6 #3, 6, 12
   latent_dim: 1536
   pool: 'cls'  # or 'mean'
@@ -55,16 +54,9 @@ transformer:
 optimisation:
   optimiser: AdamW #Adam, AdamW, SGD
 
-Adam:
-  weight_decay: 0.
-
 AdamW:
   weight_decay: 0.
-SGD:
-  weight_decay: 0.
-  momentum: 0.9
-  nesterov: False
-  
+
 scheduler:
   name: warmup_cosine   # warmup_cosine, none
   warmup_epochs: 5      # linear warmup from ~0 to LR
