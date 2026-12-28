@@ -165,7 +165,7 @@ class SiT(nn.Module):
         z = torch.cat((mask_tokens, z), dim=1)
         z += self.dec_pos
 
-        z = self.decoder(z)
+        #z = self.decoder(z)
 
         z = z[:, :-1, :]
 
@@ -176,4 +176,5 @@ class SiT(nn.Module):
         return z
     
     def forward(self, x):
-        return self.decode(self.encode(x))
+        z = self.encode(x)
+        return self.decode(z)
