@@ -6,6 +6,13 @@ Uses the same data loading, normalization, cortex mask and per-subject correlati
 tools/recon_pipeline.py, so val_corr here is directly comparable with val_corr in W&B.
 The test set is not evaluated.
 
+Two versions:
+  global PCA: one PCA over the whole cortex (at most n_train - 1 components)
+  patch PCA:  a separate PCA inside each patch, no information shared between patches.
+              Latent size = components summed over patches; compare it with the model at the
+              SAME latent size. With enough components per patch it copies the input exactly,
+              so a high score at a large latent means nothing.
+
 Usage:  python3 utils/pca_baseline.py --config config/hparams_recon.yml
 '''
 
@@ -25,6 +32,29 @@ def score(target, recon, group_mean):
     corr = np.nanmean(calculate_correlation([target], [recon]))
     corr_ind = np.nanmean(calculate_correlation([target - group_mean], [recon - group_mean]))
     return corr, corr_ind, masked_mae(target, recon)
+
+
+def patch_pca(train, val, mean, patch_id, ks):
+    '''
+    Separate PCA per patch, fit on train. patch_id: patch of each column of train / val.
+    Yields (k, latent size, train recon, val recon) for each k components per patch.
+    '''
+    fits = []
+    for patch in np.unique(patch_id):
+        cols = np.flatnonzero(patch_id == patch)
+        _, _, Vt = np.linalg.svd(train[:, cols] - mean[:, cols], full_matrices=False)
+        fits.append((cols, Vt))
+
+    for k in ks:
+        train_rec, val_rec = np.empty_like(train), np.empty_like(val)
+        latent = 0
+        for cols, Vt in fits:
+            V = Vt[:k]                      # patches on the medial wall edge may have fewer than k
+            latent += len(V)
+            m = mean[:, cols]
+            train_rec[:, cols] = (train[:, cols] - m) @ V.T @ V + m
+            val_rec[:, cols] = (val[:, cols] - m) @ V.T @ V + m
+        yield k, latent, train_rec, val_rec
 
 
 if __name__ == '__main__':
@@ -57,6 +87,7 @@ if __name__ == '__main__':
 
     print(f'\ntrain {train.shape}, val {val.shape}, max components {rank}')
     print(f'baseline val MAE (predict train mean): {masked_mae(val, mean):.4f}\n')
+    print('GLOBAL PCA (latent size = k)')
     print(f'{"k":>5} {"train var":>10} {"train_corr":>11} {"val_corr":>9} {"val_corr_ind":>13} {"val_mae":>8}')
 
     ks = [k for k in (1, 5, 10, 25, 50, 100, 200, 300, 400, 500, 600) if k < rank] + [rank]
@@ -64,3 +95,14 @@ if __name__ == '__main__':
         train_corr, _, _ = score(train, z_train[:, :k] @ Vt[:k] + mean, mean)
         val_corr, val_ind, val_mae = score(val, z_val[:, :k] @ Vt[:k] + mean, mean)
         print(f'{k:>5} {explained[k - 1]:>10.3f} {train_corr:>11.4f} {val_corr:>9.4f} {val_ind:>13.4f} {val_mae:>8.4f}')
+
+    # patch index of every cortex position, in the order train[:, cortex] uses
+    patch_id = np.nonzero(cortex)[1]
+    latent_dim = config['transformer']['latent_dim']
+
+    print(f'\nPATCH PCA (k per patch; compare at latent size close to the model\'s {latent_dim})')
+    print(f'{"k":>5} {"latent":>10} {"train_corr":>11} {"val_corr":>9} {"val_corr_ind":>13} {"val_mae":>8}')
+    for k, latent, train_rec, val_rec in patch_pca(train, val, mean, patch_id, (1, 2, 3, 4, 5, 6, 8, 12, 16, 24)):
+        train_corr, _, _ = score(train, train_rec, mean)
+        val_corr, val_ind, val_mae = score(val, val_rec, mean)
+        print(f'{k:>5} {latent:>10} {train_corr:>11.4f} {val_corr:>9.4f} {val_ind:>13.4f} {val_mae:>8.4f}')

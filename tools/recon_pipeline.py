@@ -243,7 +243,9 @@ def run(config, folder_to_save, run, sweep=False):
                     dim_head=config['transformer']['dim_head'],
                     dropout=config['transformer']['dropout'],
                     emb_dropout=config['transformer']['emb_dropout'],
-                    bottleneck_k=config['transformer']['bottleneck_k'])
+                    bottleneck_k=config['transformer']['bottleneck_k'],
+                    decoder=config['transformer'].get('decoder', 'dense'),
+                    dec_depth=config['transformer'].get('dec_depth', 4))
         
     
 
@@ -578,7 +580,9 @@ def run(config, folder_to_save, run, sweep=False):
                     dim_head=config['transformer']['dim_head'],
                     dropout=config['transformer']['dropout'],
                     emb_dropout=config['transformer']['emb_dropout'],
-                    bottleneck_k=config['transformer']['bottleneck_k'])
+                    bottleneck_k=config['transformer']['bottleneck_k'],
+                    decoder=config['transformer'].get('decoder', 'dense'),
+                    dec_depth=config['transformer'].get('dec_depth', 4))
 
 
     print('**** loading checkpoint ****')

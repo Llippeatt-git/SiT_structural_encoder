@@ -112,7 +112,32 @@ def hparam_summary(config):
                 'ico_res': (config.get('mesh_resolution', {}) or {}).get('ico_res'),
                 'ico_down_res': (config.get('mesh_resolution', {}) or {}).get('ico_down_res'),
                 }
-    
+    if config['transformer']['model'] == "Lucas_SiT":
+        return {
+                'model' : tf.get('model'),
+                'LR': tr.get('LR'),
+                'bs': tr.get('bs'),
+                'num_epochs': tr.get('epochs'),
+                'loss': tr.get('loss'),
+                'seed': tr.get('seed'),
+                'grad_clip': tr.get('grad_clip'),
+                'optimiser': optimiser,
+                'weight_decay': (config.get(optimiser, {}) or {}).get('weight_decay') if optimiser else None,
+                'scheduler': sched.get('name'),
+                'warmup_epochs': sched.get('warmup_epochs'),
+                'min_lr': sched.get('min_lr'),
+                'dim': tf.get('dim'),
+                'depth': tf.get('depth'),
+                'heads': tf.get('heads'),
+                'dim_head': tf.get('dim_head'),
+                'dropout': tf.get('dropout'),
+                'emb_dropout': tf.get('emb_dropout'),
+                'decoder': tf.get('decoder', 'dense'),
+                'bottleneck_k': tf.get('bottleneck_k'),
+                'dec_depth': tf.get('dec_depth'),
+                'ico_res': (config.get('mesh_resolution', {}) or {}).get('ico_res'),
+                'ico_down_res': (config.get('mesh_resolution', {}) or {}).get('ico_down_res'),
+                }
 
 
 def _flatten(record, prefix=''):

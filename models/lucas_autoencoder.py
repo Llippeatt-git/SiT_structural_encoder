@@ -157,7 +157,34 @@ class TransformerDecoderBlock(nn.Module):
     
 
 
+class PatchLinear(nn.Module):
+    '''
+    A separate linear layer for every patch: (B, P, in) -> (B, P, out). No information moves
+    between patches. Weights are not shared because vertex order and orientation differ
+    from patch to patch (patch PCA also has its own basis per patch).
+    '''
+    def __init__(self, num_patches, in_features, out_features):
+        super().__init__()
+        self.weight = nn.Parameter(torch.randn(num_patches, in_features, out_features) * in_features ** -0.5)
+        self.bias = nn.Parameter(torch.zeros(num_patches, out_features))
+
+    def forward(self, x):
+        return torch.einsum('b p i, p i o -> b p o', x, self.weight) + self.bias
+
+
 class SurfaceImageTransformer_ICArecon(nn.Module):
+    '''
+    decoder = 'dense' (default): the original model. One linear layer connects all P*dim
+        values to all output vertices (~3 billion weights at dim 192), which makes it easy to
+        memorize the training subjects.
+    decoder = 'patch': each patch's vertices are predicted from that patch's own token
+        (~9.4 million weights at dim 192).
+          bottleneck_k = k:    the latent is k numbers per patch, (B, P*k). They are expanded
+              back to dim and pass through dec_depth transformer layers, so patches can
+              still share context while decoding. Compare with patch PCA at the same k.
+          bottleneck_k = None: no compression (latent is P*dim, larger than the input). A
+              high correlation then only shows that the model can copy its input.
+    '''
     def __init__(self, *,
                         dim=384, 
                         depth=6,
@@ -169,9 +196,16 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
                         dropout=0.1,
                         emb_dropout=0.3,
                         bottleneck_k=None,
+                        decoder='dense',
+                        dec_depth=4,
                         ):
 
         super().__init__()
+
+        assert decoder in {'dense', 'patch'}, "decoder must be 'dense' or 'patch'"
+        self.decoder_type = decoder
+        self.bottleneck_k = bottleneck_k
+        self.num_patches = num_patches
 
         patch_dim = num_channels * num_vertices
         mlp_dim = 4*dim
@@ -190,6 +224,16 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
         ## output is in same form:
         # [B, P, D] --> [batch size, patch size, dim]
         
+        if decoder == 'patch':
+            if bottleneck_k is not None:
+                self.squeeze = PatchLinear(num_patches, dim, bottleneck_k)      # -> latent
+                self.unsqueeze = PatchLinear(num_patches, bottleneck_k, dim)
+                self.dec_pos = nn.Parameter(torch.randn(1, num_patches, dim) * 0.02)
+                self.dec_transformer = Transformer(dim, dec_depth, heads, dim_head, mlp_dim, dropout)
+            # the transformers end in a LayerNorm, so no extra norm is needed here
+            self.patch_head = PatchLinear(num_patches, dim, patch_dim)
+            self.patches_to_image = Rearrange('b n (v c) -> b c n v', c=num_channels)
+            return
 
         ## bottleneck stuff, but should be abstract enough to work
         if bottleneck_k is not None:
@@ -228,9 +272,21 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
         x = self.dropout(x)
 
         x = self.transformer(x)
+
+        if self.decoder_type == 'patch':
+            if self.bottleneck_k is not None:
+                x = self.squeeze(x)     # (B, P, D) -> (B, P, k)
+            return x.flatten(1)         # (B, P*k), or (B, P*D) without a bottleneck
+
         return self.to_latent(x) # (B, P, D) -> (B, P*D)
 
     def decode(self, latent):
+        if self.decoder_type == 'patch':
+            x = latent.reshape(latent.shape[0], self.num_patches, -1)
+            if self.bottleneck_k is not None:
+                x = self.dec_transformer(self.unsqueeze(x) + self.dec_pos)
+            return self.patches_to_image(self.patch_head(x))
+
         # latent (B, P*D) -> reconstruction (B, C, P, V), same shape as the input
         return self.to_image(self.mlp_head(latent))
 

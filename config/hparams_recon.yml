@@ -47,6 +47,7 @@ transformer:
   dropout: 0.1
   emb_dropout: 0.3
   model: Lucas_SiT
+  decoder: 'dense'     # Lucas_SiT only: 'dense' = original output layer (all tokens -> all vertices); 'patch' = each patch decoded from its own token, latent = 320 * bottleneck_k (null = no bottleneck)
   bottleneck: 'spatial'  # 'cls' = original single-token latent (collapses on demeaned data); 'spatial' = latent built from all patch tokens
   bottleneck_k: 12     # spatial only: numbers kept per patch before the latent projection (320*k -> latent_dim)
   #mlp_dim: 768 #768, 1536, 3072 ## 4*dim according to DeiT
