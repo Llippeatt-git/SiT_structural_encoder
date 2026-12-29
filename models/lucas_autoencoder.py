@@ -168,7 +168,7 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
                         dim_head=64,
                         dropout=0.1,
                         emb_dropout=0.3,
-                        bottleneck=None,
+                        bottleneck_k=None,
                         ):
 
         super().__init__()
@@ -179,8 +179,7 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
         # inputs has size = b * c * n * v
         self.to_patch_embedding = nn.Sequential(
             Rearrange('b c n v  -> b n (v c)'),
-            nn.LayerNorm(patch_dim),
-            nn.Linear(patch_dim, dim),
+            nn.Linear(patch_dim, dim),          # no LayerNorm before this
             nn.LayerNorm(dim),
         )
 
@@ -193,14 +192,13 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
         
 
         ## bottleneck stuff, but should be abstract enough to work
-        if bottleneck is not None:
-            k = bottleneck
+        if bottleneck_k is not None:
 
             self.to_latent = nn.Sequential(
-                nn.Linear(dim, k),
+                nn.Linear(dim, bottleneck_k),
                 Rearrange('b n d -> b (n d)'),
-                nn.LayerNorm(num_patches * k),
-                nn.Linear(num_patches * k, num_patches * dim),
+                nn.LayerNorm(num_patches * bottleneck_k),
+                nn.Linear(num_patches * bottleneck_k, num_patches * dim),
             )
         else:
             self.to_latent = nn.Sequential(Rearrange('b n d  -> b (n d)')) # to have a latent vector

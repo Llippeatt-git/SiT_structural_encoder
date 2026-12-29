@@ -341,7 +341,7 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
         x = self.dropout(x)
 
         x = self.transformer(x)
-        print("transformer output shape : ", x.shape)
+        #print("transformer output shape : ", x.shape)
         return self.to_latent(x) # (B, P, D) -> (B, P*D)
 
     def decode(self, latent):
@@ -352,7 +352,7 @@ class SurfaceImageTransformer_ICArecon(nn.Module):
         # returns only the reconstruction, shaped like img, so the training pipeline can
         # use model(inputs) directly; call encode() for the latent
         x = self.encode(img)
-        print("latent_shape_x, being: ", x.shape)
+        #print("latent_shape_x, being: ", x.shape)
         return self.decode(x)
 
 class SurfaceImageTransformer_ICArecon_linear(nn.Module):
