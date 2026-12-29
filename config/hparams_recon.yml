@@ -19,7 +19,7 @@ training:
   LR: 0.0003
   bs: 32
   bs_val: 1 #always 1
-  num_workers: 0
+  num_workers: 1
   epochs: 100
   gpu: 0
   loss: mse #mse, l1
@@ -37,7 +37,7 @@ testing:
 transformer:
   dim: 192 #192, 384, 768
   depth: 12 #12, 12, 12
-  dec_depth: 12 # 1 2 4 
+  dec_depth: 4 # 1 2 4 
   heads: 6 #3, 6, 12
   latent_dim: 1536
   pool: 'cls'  # or 'mean'
@@ -46,7 +46,7 @@ transformer:
   dim_head: 64 #64
   dropout: 0.1
   emb_dropout: 0.3
-  model: SiT
+  model: Lucas_SiT
   bottleneck: 'spatial'  # 'cls' = original single-token latent (collapses on demeaned data); 'spatial' = latent built from all patch tokens
   bottleneck_k: 12     # spatial only: numbers kept per patch before the latent projection (320*k -> latent_dim)
   #mlp_dim: 768 #768, 1536, 3072 ## 4*dim according to DeiT
@@ -55,7 +55,8 @@ optimisation:
   optimiser: AdamW #Adam, AdamW, SGD
 
 AdamW:
-  weight_decay: 0.
+  weight_decay: 0.01
+  fused: False
 
 scheduler:
   name: warmup_cosine   # warmup_cosine, none

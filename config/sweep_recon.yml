@@ -11,6 +11,7 @@
 ##   sbatch --array=0-7 run_sweep.sh PersonomicsLab/new_project_1/<sweep_id>
 
 program: recon_pipeline.py      # agents run from tools/ (run_sweep.sh cd's there)
+name: nested_sweep_samuel_no_bottle
 command:
   - ${env}
   - python3
@@ -29,25 +30,28 @@ parameters:
     parameters:
       LR:
         distribution: log_uniform_values
-        min: 3.0e-5
+        min: 1.0e-4
         max: 1.0e-3
   AdamW:
     parameters:
       weight_decay:
-        values: [0.0, 0.01, 0.05]
+        values: [0.0, 0.1, 0.5, 1.0]
   transformer:
     parameters:
-      dim:  
-        values: [192, 384]
-      latent_dim:
-        values: [768, 1536]
-      bottleneck_k:
-        values: [8, 12, 16]
+      dim:
+        values: [96, 192, 384]
+      depth:
+        values: [4, 8, 12]
+      heads:
+        values: [3, 6, 12]
+      dim_head:                 # not dim_heads
+        values: [32, 64]
       dropout:
         values: [0.0, 0.1, 0.2]
       emb_dropout:
-        values: [0.1, 0.3]
+        values: [0.0, 0.1, 0.3]
 
+  
 early_terminate:
   type: hyperband
   min_iter: 10

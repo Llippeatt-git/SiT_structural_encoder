@@ -4,9 +4,9 @@
 #SBATCH -e /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/batch/recon_pipeline_%j.err
 #SBATCH --partition=tier2_cpu
 #SBATCH --account=janine_bijsterbosch
-#SBATCH --mem-per-cpu 12G
-#SBATCH --cpus-per-task 8
-#SBATCH -t 0-08:00:00
+#SBATCH --mem-per-cpu 16G
+#SBATCH --cpus-per-task 16
+#SBATCH -t 0-24:00:00
 
 ## End-to-end reconstruction pipeline (replaces launchpad.sh + utils/reinflate_recon.sh):
 ##   1. tools/recon_pipeline.py trains the SiT, tests the best model, and writes the
@@ -32,6 +32,8 @@ ico_res=6
 from_sphere_L="${icos_dir}/ico-${ico_res}.L.surf.gii"
 #ico_R="${icos_dir}/ico-${ico_res}.R.surf.gii"
 
+reconstructions=false
+
 
 ##############################
 ###  1. TRAIN + TEST       ###
@@ -45,66 +47,70 @@ if ! python3 ./recon_pipeline.py --config "${param_path}" --out_dir "${recon_dir
 fi
 
 
-##############################
-###  2. RESAMPLE TO 32k    ###
-##############################
 
-ico_store="${recon_dir}/original_icos"
-surfaces="${recon_dir}/surfaces"
-mkdir -p "${ico_store}" "${surfaces}"
+if [[ "${reconstructions}" == "true" ]]; then
 
-module load workbench
+    ##############################
+    ###  2. RESAMPLE TO 32k    ###
+    ##############################
 
-type="corrThickness"
+    ico_store="${recon_dir}/original_icos"
+    surfaces="${recon_dir}/surfaces"
+    mkdir -p "${ico_store}" "${surfaces}"
 
-for file in "${recon_dir}"/*; do
+    module load workbench
 
-    # skip folders (bulk_data, recons_snapshot, original_icos, surfaces)
-    [[ -f "${file}" ]] || continue
+    type="corrThickness"
 
-    full_sphere=$(basename "$file")
+    for file in "${recon_dir}"/*; do
 
-    subject_no_id="${full_sphere%%-*}"
+        # skip folders (bulk_data, recons_snapshot, original_icos, surfaces)
+        [[ -f "${file}" ]] || continue
 
-    id="${full_sphere#*corr-}"
-    id="${id%%-*}"
+        full_sphere=$(basename "$file")
 
-    if [[ "${id}" =~ ^[0-9]+$ ]]; then
-        echo "Resampling ${full_sphere} (subject ${id})"
-        to_sphere_L="${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii"
+        subject_no_id="${full_sphere%%-*}"
 
-        ## set the structure of the generated icosphere
-        in_metric="${recon_dir}/${full_sphere}"
-        wb_command -set-structure "${in_metric}" CORTEX_LEFT
+        id="${full_sphere#*corr-}"
+        id="${id%%-*}"
 
-        out_metric="${recon_dir}/${id}_${subject_no_id}_${type}_32k_fs.L.shape.gii"
+        if [[ "${id}" =~ ^[0-9]+$ ]]; then
+            echo "Resampling ${full_sphere} (subject ${id})"
+            to_sphere_L="${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii"
 
-        # resample from the icosphere back in to hcpya sphere
-        # which you can then just display on brain surf
-        wb_command -metric-resample "${in_metric}" "${from_sphere_L}" "${to_sphere_L}" BARYCENTRIC "${out_metric}"
+            ## set the structure of the generated icosphere
+            in_metric="${recon_dir}/${full_sphere}"
+            wb_command -set-structure "${in_metric}" CORTEX_LEFT
 
-        # bookkeeping
-        mv "${in_metric}" "${ico_store}"
+            out_metric="${recon_dir}/${id}_${subject_no_id}_${type}_32k_fs.L.shape.gii"
 
-        cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii" "${surfaces}"
-        cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.midthickness.32k_fs_LR.surf.gii" "${surfaces}"
-        cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.inflated.32k_fs_LR.surf.gii" "${surfaces}"
+            # resample from the icosphere back in to hcpya sphere
+            # which you can then just display on brain surf
+            wb_command -metric-resample "${in_metric}" "${from_sphere_L}" "${to_sphere_L}" BARYCENTRIC "${out_metric}"
+
+            # bookkeeping
+            mv "${in_metric}" "${ico_store}"
+
+            cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii" "${surfaces}"
+            cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.midthickness.32k_fs_LR.surf.gii" "${surfaces}"
+            cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.inflated.32k_fs_LR.surf.gii" "${surfaces}"
+        fi
+
+    done
+
+    ##############################
+    ###  3. POSTGAME ANALYSIS  ###
+    ##############################
+
+    ## postgame_analysis.py finds the resampled original/reconstructed snapshot pairs in
+    ## ${recon_dir} itself (high / median / low), adds per-vertex z-scored metrics over the
+    ## whole test set (from bulk_data/), writes everything to ${recon_dir}/postgame/, and adds
+    ## postgame.* columns to this run's row in the experiment log.
+
+    if ! python3 "${repo_dir}/utils/postgame_analysis_copy.py" --recon_dir "${recon_dir}" --config "${param_path}"; then
+        echo "postgame_analysis.py failed; see ${recon_dir}/postgame and the experiment log" >&2
+        exit 1
     fi
 
-done
-
-##############################
-###  3. POSTGAME ANALYSIS  ###
-##############################
-
-## postgame_analysis.py finds the resampled original/reconstructed snapshot pairs in
-## ${recon_dir} itself (high / median / low), adds per-vertex z-scored metrics over the
-## whole test set (from bulk_data/), writes everything to ${recon_dir}/postgame/, and adds
-## postgame.* columns to this run's row in the experiment log.
-
-if ! python3 "${repo_dir}/utils/postgame_analysis_copy.py" --recon_dir "${recon_dir}" --config "${param_path}"; then
-    echo "postgame_analysis.py failed; see ${recon_dir}/postgame and the experiment log" >&2
-    exit 1
+    echo "Done. Reconstructions in ${recon_dir}"
 fi
-
-echo "Done. Reconstructions in ${recon_dir}"

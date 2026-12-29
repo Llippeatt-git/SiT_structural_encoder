@@ -25,7 +25,7 @@ from einops import rearrange
 from models.sit_recon_encoder import SiT
 from models.mlp_recon_autoencoder import MLPAutoencoder as MLP
 from models.samuel_autoencoder import SurfaceImageTransformer_ICArecon as Samuel_AE
-from models.lucas_autoencoder import SiT as LuSiT
+from models.lucas_autoencoder import SurfaceImageTransformer_ICArecon as LuSiT
 import wandb
 from scipy.stats import pearsonr
 
@@ -235,17 +235,15 @@ def run(config, folder_to_save, run, sweep=False):
 
     if config['transformer']['model'] == 'Lucas_SiT':
     
-            model = LuSiT(dim=config['transformer']['dim'],
-                          depth=config['transformer']['depth'],
-                          heads=config['transformer']['heads'],
-                          latent_dim=config['transformer']['latent_dim'],
-                          num_patches=num_patches,
-                          num_channels=config['transformer']['num_channels'],
-                          num_vertices=num_vertices,
-                          dim_head=config['transformer']['dim_head'],
-                          dropout=config['transformer']['dropout'],
-                          emb_dropout=config['transformer']['emb_dropout'],
-                          bottleneck_k=config['transformer'].get('bottleneck_k', 8))
+        model = LuSiT(dim=config['transformer']['dim'],
+                    depth=config['transformer']['depth'],
+                    heads=config['transformer']['heads'],
+                    num_patches=num_patches,
+                    num_vertices=num_vertices,
+                    dim_head=config['transformer']['dim_head'],
+                    dropout=config['transformer']['dropout'],
+                    emb_dropout=config['transformer']['emb_dropout'],
+                    bottleneck_k=config['transformer']['bottleneck_k'])
         
     
 
@@ -573,16 +571,14 @@ def run(config, folder_to_save, run, sweep=False):
     if config['transformer']['model'] == 'Lucas_SiT':
         
         test_model = LuSiT(dim=config['transformer']['dim'],
-                        depth=config['transformer']['depth'],
-                        heads=config['transformer']['heads'],
-                        latent_dim=config['transformer']['latent_dim'],
-                        num_patches=num_patches,
-                        num_channels=config['transformer']['num_channels'],
-                        num_vertices=num_vertices,
-                        dim_head=config['transformer']['dim_head'],
-                        dropout=config['transformer']['dropout'],
-                        emb_dropout=config['transformer']['emb_dropout'],
-                        bottleneck_k=config['transformer'].get('bottleneck_k', 8))
+                    depth=config['transformer']['depth'],
+                    heads=config['transformer']['heads'],
+                    num_patches=num_patches,
+                    num_vertices=num_vertices,
+                    dim_head=config['transformer']['dim_head'],
+                    dropout=config['transformer']['dropout'],
+                    emb_dropout=config['transformer']['emb_dropout'],
+                    bottleneck_k=config['transformer']['bottleneck_k'])
 
 
     print('**** loading checkpoint ****')

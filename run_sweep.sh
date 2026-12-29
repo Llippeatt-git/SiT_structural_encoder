@@ -1,12 +1,12 @@
 #!/bin/bash
 #SBATCH -J recon_sweep
-#SBATCH -o /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/batch/recon_sweep_%A_%a.out
-#SBATCH -e /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/batch/recon_sweep_%A_%a.err
+#SBATCH -o /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/sweep_batch/recon_sweep_%A_%a.out
+#SBATCH -e /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/sweep_batch/recon_sweep_%A_%a.err
 #SBATCH --partition=tier2_cpu
 #SBATCH --account=janine_bijsterbosch
-#SBATCH --mem-per-cpu 12G
-#SBATCH --cpus-per-task 8
-#SBATCH -t 0-08:00:00
+#SBATCH --mem-per-cpu 16G
+#SBATCH --cpus-per-task 16
+#SBATCH -t 0-12:00:00
 
 ## W&B sweep for tools/recon_pipeline.py --sweep, in one script with two modes.
 ##
