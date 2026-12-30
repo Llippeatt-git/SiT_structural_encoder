@@ -29,7 +29,7 @@ from models.lucas_autoencoder import SurfaceImageTransformer_ICArecon as LuSiT
 import wandb
 from scipy.stats import pearsonr
 
-from utils.utils import get_dataloaders, calculate_correlation, individual_correlation, cortex_mask, masked_mae, save_reconstruction_lucas, save_reconstruction_samuel, display_single_scatter
+from utils.utils import get_dataloaders, calculate_correlation, individual_correlation, cortex_mask, group_mean_maps, hemisphere_index, masked_mae, save_reconstruction_lucas, save_reconstruction_samuel, display_single_scatter
 from utils.experiment_log import hparam_summary
 
 
@@ -140,18 +140,27 @@ def run(config, folder_to_save, run, sweep=False):
     data_path = config['data']['path_to_workdir']
     train_loader, val_loader, test_loader = get_dataloaders(data_path, config)
 
-    # Train vertex-wise mean [1, C, N, V]: "group mean" a collapsed model would output.
-    group_mean = train_loader.dataset.tensors[0].mean(dim=0, keepdim=True).numpy()
+    # Everything below is per hemisphere: arrays are [2, C, N, V], index 0 = L, 1 = R, and
+    # x[hemisphere_index(labels)] picks each row's own hemisphere -> [B, C, N, V].
+    train_inputs = train_loader.dataset.tensors[0].numpy()
+    train_labels = train_loader.dataset.tensors[1].numpy()
 
-    # Medial wall (no cortex; 0 in every training subject) is left out of the loss and all
-    # metrics. cortex: [C, N, V] bool, x[:, cortex] -> [B, n_cortex].
-    cortex = cortex_mask(train_loader.dataset.tensors[0].numpy())
+    # Train vertex-wise mean: "group mean" a collapsed model would output.
+    group_mean = group_mean_maps(train_inputs, train_labels)
+
+    # Medial wall (no cortex; 0 in every training row of that hemisphere) is left out of the
+    # loss and all metrics.
+    cortex = cortex_mask(train_inputs, train_labels)
     cortex_t = torch.from_numpy(cortex).to(device)
-    print(f'Cortex mask: {cortex.sum()} of {cortex.size} positions '
-          f'({1 - cortex.mean():.2%} medial wall excluded from loss and metrics)')
+    for h, name in enumerate(('L', 'R')):
+        print(f'Cortex mask {name}: {cortex[h].sum()} of {cortex[h].size} positions '
+              f'({1 - cortex[h].mean():.2%} medial wall excluded from loss and metrics)')
 
     val_inputs = val_loader.dataset.tensors[0].numpy()
-    baseline_val_mae = masked_mae(val_inputs, group_mean, cortex)
+    # the val loader is not shuffled, so these also line up with the val predictions
+    val_hemi = hemisphere_index(val_loader.dataset.tensors[1].numpy())
+    val_cortex, val_group_mean = cortex[val_hemi], group_mean[val_hemi]
+    baseline_val_mae = masked_mae(val_inputs, val_group_mean, val_cortex)
     print(f'Baseline val MAE (predict train group mean for everyone): {baseline_val_mae:.6f}')
     print('A model is only learning individual structure if it beats this.')
 
@@ -359,6 +368,7 @@ def run(config, folder_to_save, run, sweep=False):
 
         targets_ = []
         preds_ = []
+        labels_ = []
         train_loss_sum = 0.0
         grad_norm_sum = 0.0
 
@@ -368,7 +378,8 @@ def run(config, folder_to_save, run, sweep=False):
             optimizer.zero_grad(set_to_none=True)
 
             outputs = model(inputs)
-            loss_value = criterion(outputs[:, cortex_t], inputs[:, cortex_t])
+            batch_cortex = cortex_t[hemisphere_index(labels)]   # [B, C, N, V]
+            loss_value = criterion(outputs[batch_cortex], inputs[batch_cortex])
 
             loss_value.backward()
 
@@ -386,13 +397,18 @@ def run(config, folder_to_save, run, sweep=False):
 
             targets_.append(inputs.cpu().numpy())
             preds_.append(outputs.cpu().detach().numpy())
+            labels_.append(labels.cpu().numpy())
 
+
+        # rows are shuffled every epoch, so look up their hemispheres in the order they were seen
+        train_hemi = hemisphere_index(np.concatenate(labels_))
+        row_cortex = cortex[train_hemi]
 
         train_loss = train_loss_sum / (i + 1)
-        train_mae = masked_mae(np.concatenate(targets_), np.concatenate(preds_), cortex)
+        train_mae = masked_mae(np.concatenate(targets_), np.concatenate(preds_), row_cortex)
 
-        train_corr = np.nanmean(calculate_correlation(targets_, preds_, cortex))
-        train_corr_ind = individual_correlation(targets_, preds_, group_mean, cortex)
+        train_corr = np.nanmean(calculate_correlation(targets_, preds_, row_cortex))
+        train_corr_ind = individual_correlation(targets_, preds_, group_mean[train_hemi], row_cortex)
 
         run.log(
             {
@@ -422,7 +438,8 @@ def run(config, folder_to_save, run, sweep=False):
                     inputs, labels, _ = data[0].to(device).float(), data[1].to(device).float(), data[2].to(device).float()
 
                     outputs = model(inputs)
-                    val_loss = criterion(outputs[:, cortex_t], inputs[:, cortex_t])
+                    batch_cortex = cortex_t[hemisphere_index(labels)]
+                    val_loss = criterion(outputs[batch_cortex], inputs[batch_cortex])
 
 
 
@@ -432,12 +449,12 @@ def run(config, folder_to_save, run, sweep=False):
                     val_preds_.append(outputs.cpu().detach().numpy())
 
             val_loss = val_loss_sum / (i + 1)
-            val_mae = masked_mae(np.concatenate(val_targets_), np.concatenate(val_preds_), cortex)
+            val_mae = masked_mae(np.concatenate(val_targets_), np.concatenate(val_preds_), val_cortex)
 
 
             ## mean of subject-level correlations
-            val_corr = np.nanmean(calculate_correlation(val_targets_, val_preds_, cortex))
-            val_corr_ind = individual_correlation(val_targets_, val_preds_, group_mean, cortex)
+            val_corr = np.nanmean(calculate_correlation(val_targets_, val_preds_, val_cortex))
+            val_corr_ind = individual_correlation(val_targets_, val_preds_, val_group_mean, val_cortex)
 
             print(
                 f'Epoch {epoch + 1}/{epochs} | '
@@ -618,22 +635,23 @@ def run(config, folder_to_save, run, sweep=False):
     p = np.concatenate(test_preds_)
     # the medial wall is not trained (masked from the loss), so its output is arbitrary:
     # set it to 0 like the targets, so saved files and brain-space maps show no cortex there
-    p = np.where(cortex, p, 0).astype(p.dtype)
     s = np.concatenate(test_subjects_)
     l = np.concatenate(test_labels_)
+    test_hemi = hemisphere_index(l)
+    test_cortex, test_group_mean = cortex[test_hemi], group_mean[test_hemi]
+    p = np.where(test_cortex, p, 0).astype(p.dtype)
 
     np.save(f"{bulk_data_folder}/targets_data.npy", t)
     np.save(f"{bulk_data_folder}/predicted_data.npy", p)
     np.save(f"{bulk_data_folder}/subjects_data.npy", s)
     np.save(f"{bulk_data_folder}/cortex_labels_data.npy", l)
 
-    test_mae = masked_mae(t, p, cortex)
+    test_mae = masked_mae(t, p, test_cortex)
 
 
-    test_corr = calculate_correlation(test_targets_, test_preds_, cortex)
+    test_corr = calculate_correlation(test_targets_, test_preds_, test_cortex)
 
-    test_corr_ind = calculate_correlation([x - group_mean for x in test_targets_],
-                                            [x - group_mean for x in test_preds_], cortex)
+    test_corr_ind = calculate_correlation([t - test_group_mean], [p - test_group_mean], test_cortex)
 
 
     # test_corr / test_corr_ind are per-subject arrays; report their means
@@ -701,7 +719,8 @@ def run(config, folder_to_save, run, sweep=False):
         brain_modifier = f"{name}_corr-{subject}-{crtx}"
         print(f"saving {brain_modifier}...")
 
-        display_single_scatter(target_brain_data[cortex][None], recon_brain_data[cortex][None],
+        row_cortex = test_cortex[idx]
+        display_single_scatter(target_brain_data[row_cortex][None], recon_brain_data[row_cortex][None],
                                f"{specific_recons}/{brain_modifier}")
         
         if resample_paradigm == "lucas":

@@ -29,8 +29,6 @@ base_dir="/ceph/chpc/rcif_datasets/hcpya/S1200"
 icos_dir="${repo_dir}/surfaces"
 
 ico_res=6
-from_sphere_L="${icos_dir}/ico-${ico_res}.L.surf.gii"
-#ico_R="${icos_dir}/ico-${ico_res}.R.surf.gii"
 
 reconstructions=false
 
@@ -75,25 +73,34 @@ if [[ "${reconstructions}" == "true" ]]; then
         id="${id%%-*}"
 
         if [[ "${id}" =~ ^[0-9]+$ ]]; then
-            echo "Resampling ${full_sphere} (subject ${id})"
-            to_sphere_L="${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii"
+            # hemisphere: recon_pipeline.py names each file after its stored label (0 = L, 1 = R)
+            case "${full_sphere}" in
+                *.L.shape.gii) hemi="L"; structure="CORTEX_LEFT" ;;
+                *.R.shape.gii) hemi="R"; structure="CORTEX_RIGHT" ;;
+                *) echo "no hemisphere in file name: ${full_sphere}" >&2; exit 1 ;;
+            esac
+
+            echo "Resampling ${full_sphere} (subject ${id}, hemisphere ${hemi})"
+            subject_dir="${base_dir}/${id}/MNINonLinear/fsaverage_LR32k"
+            from_sphere="${icos_dir}/ico-${ico_res}.${hemi}.surf.gii"
+            to_sphere="${subject_dir}/${id}.${hemi}.sphere.32k_fs_LR.surf.gii"
 
             ## set the structure of the generated icosphere
             in_metric="${recon_dir}/${full_sphere}"
-            wb_command -set-structure "${in_metric}" CORTEX_LEFT
+            wb_command -set-structure "${in_metric}" "${structure}"
 
-            out_metric="${recon_dir}/${id}_${subject_no_id}_${type}_32k_fs.L.shape.gii"
+            out_metric="${recon_dir}/${id}_${subject_no_id}_${type}_32k_fs.${hemi}.shape.gii"
 
             # resample from the icosphere back in to hcpya sphere
             # which you can then just display on brain surf
-            wb_command -metric-resample "${in_metric}" "${from_sphere_L}" "${to_sphere_L}" BARYCENTRIC "${out_metric}"
+            wb_command -metric-resample "${in_metric}" "${from_sphere}" "${to_sphere}" BARYCENTRIC "${out_metric}"
 
             # bookkeeping
             mv "${in_metric}" "${ico_store}"
 
-            cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii" "${surfaces}"
-            cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.midthickness.32k_fs_LR.surf.gii" "${surfaces}"
-            cp "${base_dir}/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.inflated.32k_fs_LR.surf.gii" "${surfaces}"
+            cp "${subject_dir}/${id}.${hemi}.sphere.32k_fs_LR.surf.gii" "${surfaces}"
+            cp "${subject_dir}/${id}.${hemi}.midthickness.32k_fs_LR.surf.gii" "${surfaces}"
+            cp "${subject_dir}/${id}.${hemi}.inflated.32k_fs_LR.surf.gii" "${surfaces}"
         fi
 
     done

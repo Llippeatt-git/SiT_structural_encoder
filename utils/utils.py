@@ -20,49 +20,78 @@ import seaborn as sns
 ### PRE-TRAINING #############
 ##############################
 
-def demean(train, val, test, subject_norm, eps=1e-8):
+def hemisphere_index(labels):
+    '''Stored labels ([B, 1], 0 = L, 1 = R) -> [B] ints, to pick each row's map from a [2, C, N, V] array.'''
+    if isinstance(labels, torch.Tensor):
+        return labels.reshape(-1).long()
+    return np.asarray(labels).reshape(-1).astype(np.int64)
+
+
+def demean(train, val, test, subject_norm, train_label, val_label, test_label, eps=1e-8):
     '''
-    Per-subject z-score over cortex, then subtract the train vertex-wise mean map.
+    Per-subject z-score over cortex, then subtract the train vertex-wise mean map. Done
+    separately for each hemisphere (labels: 0 = L, 1 = R), so left/right differences are not
+    left in the data as if they were individual differences.
 
     The medial wall (no cortex, stored as 0 in HCP data) is excluded: it is found as the
-    positions that are exactly 0 in EVERY training subject, left out of each subject's mean
-    and SD, and set back to 0 in the output. Including it would make each subject's SD track
-    their mean thickness and would leave subject-specific, non-anatomical values on the wall.
-    The same (train-derived) mask is applied to val and test.
+    positions that are exactly 0 in EVERY training row of that hemisphere, left out of each
+    row's mean and SD, and set back to 0 in the output. Including it would make each subject's
+    SD track their mean thickness and would leave subject-specific, non-anatomical values on
+    the wall. The same (train-derived) masks and mean maps are applied to val and test.
+
+    Returns train, val, test and the mean maps, [2, C, N, V] (index 0 = L, 1 = R).
     '''
-    # [B, C, N, V] --> [1, C, N, V], True on the medial wall
-    medial_wall = (train == 0).all(axis=0, keepdims=True)
-    cortex = ~medial_wall
-    n_cortex = int(cortex.sum())   # python int, so float32 input stays float32
-    print(f"medial wall: {medial_wall.mean():.2%} of positions excluded from normalisation")
+    splits = [train, val, test]
+    hemis = [hemisphere_index(x) for x in (train_label, val_label, test_label)]
+    out = [np.zeros_like(x) for x in splits]
+    mean_maps = np.zeros((2,) + train.shape[1:], dtype=train.dtype)
 
-    def subject_normalize(x):
-        ## z-score each subject over its cortical positions only
-        # [B, C, N, V] --> [B, 1, 1, 1]
+    for h, name in enumerate(('L', 'R')):
+        rows = [hemi == h for hemi in hemis]
+        if not rows[0].any():
+            if rows[1].any() or rows[2].any():
+                raise ValueError(f"val/test have hemisphere {name} but train does not")
+            continue
 
-        ## always the train mean
+        # [B, C, N, V] --> [1, C, N, V], False on this hemisphere's medial wall
+        cortex = (train[rows[0]] != 0).any(axis=0, keepdims=True)
+        n_cortex = int(cortex.sum())   # python int, so float32 input stays float32
+        print(f"hemisphere {name}: medial wall, {1 - cortex.mean():.2%} of positions, excluded from normalisation")
 
-        mean = (x * cortex).sum(axis=(1,2,3), keepdims=True) / n_cortex
-        std = np.sqrt((((x - mean) * cortex) ** 2).sum(axis=(1,2,3), keepdims=True) / n_cortex)
-        return np.where(cortex, (x - mean) / (std + eps), 0)
+        def subject_normalize(x):
+            ## z-score each row over its cortical positions only
+            # [B, C, N, V] --> [B, 1, 1, 1]
+            mean = (x * cortex).sum(axis=(1,2,3), keepdims=True) / n_cortex
+            std = np.sqrt((((x - mean) * cortex) ** 2).sum(axis=(1,2,3), keepdims=True) / n_cortex)
+            return np.where(cortex, (x - mean) / (std + eps), 0)
 
-    # per-subject normalization
-    if subject_norm == True:
-        train = subject_normalize(train)
-        val = subject_normalize(val)
-        test = subject_normalize(test)
+        data = [x[r] for x, r in zip(splits, rows)]
+        if subject_norm == True:
+            data = [subject_normalize(x) for x in data]
 
-    ## take the average of each vertex across subjects (work with inter-subject vertices)
-    # [B, C, N, V] --> [1, C, N, V]  (0 on the medial wall, since every subject is 0 there)
-    vertexwise_mean_map = train.mean(axis = 0, keepdims=True)
-    #vertexwise_std_map = train.std(axis = 0, keepdims=True)
-    print(f"vertex mean map dims: {vertexwise_mean_map.shape}")
+        ## average of each vertex across this hemisphere's training rows
+        # [B, C, N, V] --> [1, C, N, V]  (0 on the medial wall, since every row is 0 there)
+        mean_map = data[0].mean(axis=0, keepdims=True)
+        mean_maps[h] = mean_map[0]
 
-    # demeaning here; keep the medial wall at exactly 0
-    train = np.where(cortex, train - vertexwise_mean_map, 0)
-    val = np.where(cortex, val - vertexwise_mean_map, 0)
-    test = np.where(cortex, test - vertexwise_mean_map, 0)
-    return train, val, test, vertexwise_mean_map
+        # demeaning here; keep the medial wall at exactly 0
+        for o, x, r in zip(out, data, rows):
+            o[r] = np.where(cortex, x - mean_map, 0)
+
+    print(f"vertex mean maps dims: {mean_maps.shape}")
+    return out[0], out[1], out[2], mean_maps
+
+
+def check_hemisphere_labels(labels, subjects, split):
+    '''
+    Labels hold the hemisphere (0 = L, 1 = R). Stop if they cannot be that, e.g. arrays saved
+    before the change, where they held sex: a subject's two rows then share one label.
+    '''
+    labels, subjects = np.ravel(labels), np.ravel(subjects)
+    rows = np.stack([subjects, labels], axis=1)
+    if not np.isin(labels, (0, 1)).all() or len(np.unique(rows, axis=0)) != len(rows):
+        raise ValueError(f"{split} labels are not hemispheres (0 = L, 1 = R, one row per subject and "
+                         f"hemisphere); rerun utils/brain_ico_downsample_and_save_raw.ipynb")
 
 
 def get_dataloaders(data_path, config):
@@ -83,8 +112,13 @@ def get_dataloaders(data_path, config):
     test_data = np.load(os.path.join(data_path,'test_L_data.npy'))
     test_label = np.load(os.path.join(data_path,'test_L_labels.npy'))
     test_subjects = np.load(os.path.join(data_path, 'test_L_subjects.npy'))
+
+    check_hemisphere_labels(train_label, train_subjects, 'train')
+    check_hemisphere_labels(val_label, val_subjects, 'validation')
+    check_hemisphere_labels(test_label, test_subjects, 'test')
     
-    train_data, val_data, test_data, _ = demean(train_data, val_data, test_data, subject_norm)
+    train_data, val_data, test_data, _ = demean(train_data, val_data, test_data, subject_norm,
+                                                 train_label, val_label, test_label)
 
     print("train data sample : ", train_data[0][0:10])
 
@@ -135,27 +169,40 @@ def get_dataloaders(data_path, config):
 
 
 
-def cortex_mask(train_data):
+def cortex_mask(train_data, train_label):
     '''
-    Boolean [C, N, V] mask, True on cortex, False on the medial wall.
+    Boolean [2, C, N, V] mask, one per hemisphere (0 = L, 1 = R): True on cortex, False on the
+    medial wall. Medial wall = positions that are exactly 0 in every training row of that hemisphere.
 
-    Medial wall = positions that are exactly 0 in every training subject. Index with x[:, mask] to get
-    [B, n_cortex]. Works on numpy arrays and torch tensors.
+    Index with the labels to get one mask per row: mask[hemisphere_index(labels)] -> [B, C, N, V].
     '''
-    if isinstance(train_data, torch.Tensor):
-        return (train_data != 0).any(dim=0)
-    return (train_data != 0).any(axis=0)
+    hemi = hemisphere_index(train_label)
+    return np.stack([(train_data[hemi == h] != 0).any(axis=0) for h in (0, 1)])
+
+
+def group_mean_maps(train_data, train_label):
+    '''Train vertex-wise mean per hemisphere, [2, C, N, V] (0 = L, 1 = R; zeros if there are no rows).'''
+    hemi = hemisphere_index(train_label)
+    maps = np.zeros((2,) + train_data.shape[1:], dtype=train_data.dtype)
+    for h in np.unique(hemi):
+        maps[h] = train_data[hemi == h].mean(axis=0)
+    return maps
 
 
 ## per-subject pearson correlation
 def calculate_correlation(target, predicted, mask=None):
-    '''Per-subject Pearson r. mask ([C, N, V] bool, see cortex_mask) restricts it to cortex.'''
+    '''
+    Per-row Pearson r. target, predicted: lists of batches. mask (bool, one row per data row,
+    e.g. cortex_mask(...)[hemisphere_index(labels)]) restricts each row to its own cortex.
+    '''
     t = np.concatenate(target)
     p = np.concatenate(predicted)
     n_subjects = t.shape[0]
 
     if mask is not None:
-        t, p = t[:, mask], p[:, mask]   # [B, n_cortex]
+        # rows can have different numbers of cortical positions, so one at a time
+        assert mask.shape == t.shape, f"mask {mask.shape} must have one row per data row {t.shape}"
+        return np.array([stats.pearsonr(t[i][mask[i]], p[i][mask[i]]).statistic for i in range(n_subjects)])
 
     t = t.reshape(n_subjects, -1)   # already demeaned
     p = p.reshape(n_subjects, -1)     # demeaned the same way
@@ -172,20 +219,21 @@ def individual_correlation(targets, preds, group_mean, mask=None):
     target and prediction. Unlike the raw correlation, this is ~0 for a model that
     only outputs the group mean, so it measures whether individual differences
     (what the latent needs to carry for cross-modal translation) are reconstructed.
-    mask ([C, N, V] bool, see cortex_mask) restricts it to cortex.
+    group_mean: [1, C, N, V], or one row per data row (each row's own hemisphere mean).
+    mask: see calculate_correlation.
     
     ~ got from claude
     
     '''
-    t = [x - group_mean for x in targets]
-    p = [x - group_mean for x in preds]
-    return np.nanmean(calculate_correlation(t, p, mask))
+    t = np.concatenate(targets) - group_mean
+    p = np.concatenate(preds) - group_mean
+    return np.nanmean(calculate_correlation([t], [p], mask))
 
 
 def masked_mae(target, predicted, mask=None):
-    '''Mean |target - predicted| over [B, C, N, V] arrays, cortex only if mask is given.'''
+    '''Mean |target - predicted|, over cortex only if mask (one row per data row) is given.'''
     d = np.abs(target - predicted)
-    return float(np.mean(d[:, mask] if mask is not None else d))
+    return float(np.mean(d[mask] if mask is not None else d))
 
 
 ##############################

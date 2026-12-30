@@ -99,10 +99,12 @@ def demean_subject(patches, config):
     '''Demean one subject [C, N, V] as the pipeline demeans a test subject.'''
     train_path = os.path.join(config['data']['path_to_workdir'], 'train_L_data.npy')
     train = np.load(train_path)
+    train_label = np.load(os.path.join(config['data']['path_to_workdir'], 'train_L_labels.npy'))
     subject_norm = config['training'].get('subject_norm', True)
     print(f'demeaning against {train_path} {train.shape} (subject_norm={subject_norm})')
     one = patches[np.newaxis]                                     # [1, C, N, V], like a test subject
-    _, _, one = demean(train, one, one, subject_norm)
+    left = np.zeros((1, 1))                                       # this script only handles .L. files
+    _, _, one, _ = demean(train, one, one, subject_norm, train_label, left, left)
     return one[0].astype(np.float32)
 
 

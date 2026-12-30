@@ -1,5 +1,4 @@
 import pandas as pd
-import nibabel as nib
 import numpy as np
 import yaml
 import os
@@ -17,8 +16,8 @@ from models.sit_recon_encoder import SiT
 from models.mlp_recon_autoencoder import MLPAutoencoder as MLP
 from models.samuel_autoencoder import SurfaceImageTransformer_ICArecon as Samuel_AE
 from models.lucas_autoencoder import SurfaceImageTransformer_ICArecon as LuSiT
-from utils import get_dataloaders, calculate_correlation, cortex_mask, masked_mae, save_reconstruction_lucas, display_single_scatter
-from experiment_log import log_experiment, hparam_summary, raise_on_sigterm, status_from_exception
+from utils.utils import get_dataloaders, calculate_correlation, cortex_mask, group_mean_maps, hemisphere_index, masked_mae, save_reconstruction_lucas, display_single_scatter
+from utils.experiment_log import log_experiment, hparam_summary, raise_on_sigterm, status_from_exception
 
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
@@ -32,8 +31,8 @@ We take the pairs that have the highest, lowest, and median correlations, then w
 inflated back into ico6, then brain
 
 Test rows can be left or right hemispheres. The high / median / low rows are picked over all
-of them together, and each file is named after its hemisphere (.L.shape.gii / .R.shape.gii),
-which is what reinflate_recon.sh uses to choose the matching spheres.
+of them together. The hemisphere comes from the stored labels (0 = L, 1 = R), and each file is
+named after it (.L.shape.gii / .R.shape.gii), which is what reinflate_recon.sh uses to choose the matching spheres.
 '''
 
 
@@ -68,38 +67,6 @@ def build_model(config):
     raise ValueError(f"unknown model '{tf['model']}'")
 
 
-def find_hemisphere(target, subject, cortex, data_path, config, min_corr=0.1):
-    '''
-    'L' or 'R': which hemisphere of `subject` the test row `target` [C, N, V] came from.
-
-    The saved arrays do not record this, so the row is compared with the subject's own
-    <data_path>/resampled_icos/<id>/<id>_ico6.{L,R}.shape.gii, which the arrays are cut from.
-    It correlates positively with (L - R) if it is the left one and negatively if it is the
-    right one, whatever the row order and with or without demeaning. Raises instead of
-    guessing if the answer is not clear.
-    '''
-    ico_res = config['mesh_resolution']['ico_res']
-    ico_down_res = config['mesh_resolution']['ico_down_res']
-    triangles = pd.read_csv(f'{REPO_ROOT}/patch_extraction/triangle_indices_ico_{ico_res}_sub_ico_{ico_down_res}.csv')
-    indices = np.stack([triangles[str(j)].to_numpy() for j in range(target.shape[1])])   # [N, V]
-
-    mask = cortex[0]
-    source = {}
-    for hemi in ('L', 'R'):
-        path = f"{data_path}/resampled_icos/{subject}/{subject}_ico{ico_res}.{hemi}.shape.gii"
-        x = np.asarray(nib.load(path).agg_data(), dtype=np.float64)[indices][mask]
-        source[hemi] = (x - x.mean()) / x.std()
-
-    r = np.corrcoef(target[0][mask], source['L'] - source['R'])[0, 1]
-    if not abs(r) >= min_corr:
-        raise ValueError(f"cannot tell which hemisphere the test row of subject {subject} is "
-                         f"(r = {r:.3f} with L - R); check that {data_path}/resampled_icos holds "
-                         f"the files the test data was made from")
-    hemi = 'L' if r > 0 else 'R'
-    print(f"subject {subject}: hemisphere {hemi} (r = {r:.3f} with L - R)")
-    return hemi
-
-
 def main(model_path, folder_to_save, config, run_record=None):
     if run_record is None:
         run_record = {}
@@ -113,10 +80,13 @@ def main(model_path, folder_to_save, config, run_record=None):
         print('Creating folder: {}'.format(bulk_data_folder))
 
     train_loader, _, test_loader = get_dataloaders(data_path, config)
+    train_inputs = train_loader.dataset.tensors[0].numpy()
+    train_labels = train_loader.dataset.tensors[1].numpy()
+    # both are per hemisphere, [2, C, N, V] (0 = L, 1 = R):
     # train vertex-wise mean, for the individual-differences correlation
-    group_mean = train_loader.dataset.tensors[0].mean(dim=0, keepdim=True).numpy()
-    # same cortex mask as training: the medial wall is left out of every metric
-    cortex = cortex_mask(train_loader.dataset.tensors[0].numpy())
+    group_mean = group_mean_maps(train_inputs, train_labels)
+    # same cortex masks as training: the medial wall is left out of every metric
+    cortex = cortex_mask(train_inputs, train_labels)
 
     test_model = build_model(config)
     test_model.load_state_dict(torch.load(os.path.join(model_path,'best_model.pth'), map_location=device))
@@ -151,22 +121,23 @@ def main(model_path, folder_to_save, config, run_record=None):
         p = np.concatenate(test_preds_)
         # the medial wall is not trained (masked from the loss), so its output is arbitrary:
         # set it to 0 like the targets, so saved files and brain-space maps show no cortex there
-        p = np.where(cortex, p, 0).astype(p.dtype)
         s = np.concatenate(test_subjects_)
         l = np.concatenate(test_labels_)
+        test_hemi = hemisphere_index(l)
+        test_cortex, test_group_mean = cortex[test_hemi], group_mean[test_hemi]
+        p = np.where(test_cortex, p, 0).astype(p.dtype)
 
         np.save(f"{bulk_data_folder}/targets_data.npy", t)
         np.save(f"{bulk_data_folder}/predicted_data.npy", p)
         np.save(f"{bulk_data_folder}/subjects_data.npy", s)
         np.save(f"{bulk_data_folder}/cortex_labels_data.npy", l)
 
-        test_mae = masked_mae(t, p, cortex)
+        test_mae = masked_mae(t, p, test_cortex)
         print('| TESTING RESULTS | MAE - {:.4f}'.format( test_mae ))
         
-        test_corr = calculate_correlation(test_targets_, test_preds_, cortex)
+        test_corr = calculate_correlation(test_targets_, test_preds_, test_cortex)
 
-        test_corr_ind = calculate_correlation([x - group_mean for x in test_targets_],
-                                              [x - group_mean for x in test_preds_], cortex)
+        test_corr_ind = calculate_correlation([t - test_group_mean], [p - test_group_mean], test_cortex)
 
         metrics['n_test'] = int(len(test_corr))
         metrics['test_mae'] = float(test_mae)
@@ -230,7 +201,8 @@ def main(model_path, folder_to_save, config, run_record=None):
         brain_modifier = f"{name}_corr-{subject}-{crtx}"
         print(f"saving {brain_modifier}...")
 
-        display_single_scatter(target_brain_data[cortex][None], recon_brain_data[cortex][None],
+        row_cortex = test_cortex[idx]
+        display_single_scatter(target_brain_data[row_cortex][None], recon_brain_data[row_cortex][None],
                                f"{specific_recons}/{brain_modifier}")
         
         save_reconstruction_lucas(folder_to_save, recon_brain_data, target_brain_data, config, brain_modifier, crtx)

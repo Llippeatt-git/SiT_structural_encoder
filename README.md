@@ -87,7 +87,7 @@ TODO: pin versions and add the missing packages to `requirements.txt`. TODO: sta
 
 ## Data requirements
 
-- **Source:** HCP-YA (S1200), left hemisphere only.
+- **Source:** HCP-YA (S1200), both hemispheres. Each hemisphere is its own row in the arrays (label 0 = L, 1 = R), and is demeaned and medial-wall-masked with its own hemisphere's training mean map and mask.
 - **Input to preprocessing** (under `data.path_to_workdir` = `.../lucas_scratch/HCP_YA`):
   - `resampled_icos/<subject_id>/<subject_id>_ico6.L.shape.gii`: per-subject metric already resampled to ico-6 (40,962 vertices). TODO: document which script produced these and which metric they hold (the pipeline labels its outputs `corrThickness`).
   - `unrestricted_hcp_freesurfer.csv`: the first two columns are used as `[subject_id, sex]`.
@@ -155,7 +155,7 @@ Open and run `utils/brain_ico_downsample_and_save_raw.ipynb` from top to bottom.
 3. Patches each subject's ico-6 data onto the ico-2 grid (320 patches × 153 vertices) using `patch_extraction/triangle_indices_ico_6_sub_ico_2.csv`.
 4. Saves the following to `data_path`:
    - `{train,validation,test}_L_data.npy`: shape `[N, 1, 320, 153]`
-   - `{train,validation,test}_L_labels.npy`: sex (1 = F), shape `[N, 1]` (loaded but not used for reconstruction)
+   - `{train,validation,test}_L_labels.npy`: hemisphere (0 = L, 1 = R), shape `[N, 1]`; used to name and resample the exported snapshots
    - `{train,validation,test}_L_subjects.npy`: HCP subject IDs, shape `[N, 1]`
 
 The saved output shows 1113 subjects → train 772 / test 167 / validation 174.
@@ -301,7 +301,7 @@ TODO: record the current best run (run folder, config, val/test MAE and correlat
 
 ## Known limitations
 
-- **Left hemisphere only**, 1 channel. Right-hemisphere code is commented out.
+- **1 channel only.** The `samuel` export mode and `utils/testing/single_subject*` still handle the left hemisphere only.
 - **Hard-coded cluster paths** remain in `utils.save_reconstruction_lucas`, `utils.ico_matrix_to_native_mesh`, the `.sh` scripts and the notebook.
 - **The non-seeded split** in the notebook means the train/val/test arrays can't be reproduced exactly.
 - `get_dataloaders` uses `num_workers=16`, but `run_recon_pipeline.sh` requests only 8 CPUs, on a CPU partition (`tier2_cpu`) with no GPU.

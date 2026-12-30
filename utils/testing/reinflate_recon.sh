@@ -12,8 +12,9 @@
 ## Export the highest / median / lowest correlation test subjects of a trained model (original
 ## and reconstruction) and resample them from ico-6 to each subject's 32k_fs_LR sphere.
 ##
-## Subjects can be left or right hemispheres: recon_save_as_gifti.py puts the hemisphere in
-## each file name (.L.shape.gii / .R.shape.gii) and everything below follows it.
+## Subjects can be left or right hemispheres: recon_save_as_gifti.py reads the hemisphere from
+## the stored labels (0 = L, 1 = R) and puts it in each file name (.L.shape.gii / .R.shape.gii).
+## Everything below follows the file name.
 ##
 ## Usage: edit the two paths below, or pass them:
 ##   sbatch reinflate_recon.sh <recon_dir> <model_path>
@@ -51,15 +52,15 @@ done_count=0
 
 for in_metric in "${recon_dir}"/*.shape.gii; do
 
-    # e.g. original_high_correlation_subj-100307-.R.shape.gii
+    # e.g. original_high_corr-100307-R.R.shape.gii
     full_sphere=$(basename "${in_metric}")
 
     subject_no_id="${full_sphere%%-*}"
 
-    id="${full_sphere#*subj-}"
+    id="${full_sphere#*corr-}"
     id="${id%%-*}"
 
-    # skips files that are already resampled (their names have no "subj-<id>-")
+    # skips files that are already resampled (their names have no "corr-<id>-")
     [[ "${id}" =~ ^[0-9]+$ ]] || continue
 
     case "${full_sphere}" in

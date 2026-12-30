@@ -108,12 +108,13 @@ def main(recon_dir, record):
     for i in LEVELS:
 
         ###### FIXX FOR CORR LATERR
-        FORMAT = f"original_{i}_corr_{TYPE}_32k_fs.L.shape.gii"
+        # the snapshot can be either hemisphere: ..._32k_fs.L.shape.gii or ..._32k_fs.R.shape.gii
+        FORMATS = tuple(f"original_{i}_corr_{TYPE}_32k_fs.{hemi}.shape.gii" for hemi in ('L', 'R'))
         for name in sorted(os.listdir(recon_dir)):
-            if FORMAT in name:
+            if name.endswith(FORMATS):
 
                 id = name.split("_")[0]
-                recon_name = f"{id}_reconstructed_" + FORMAT[len('original_'):]
+                recon_name = name.replace("_original_", "_reconstructed_", 1)
 
                 origin_path = f"{recon_dir}/{name}"
                 recon_path = f"{recon_dir}/{recon_name}"
