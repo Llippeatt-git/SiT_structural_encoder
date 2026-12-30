@@ -9,77 +9,90 @@
 #SBATCH --cpus-per-task 2
 #SBATCH -t 0-02:00:00
 
-## given the content/position HCPYA information as .shape.gii files, we resample them across ico6
-# and store them in-house for processing
-
-#cd /ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder/utils
+## Export the highest / median / lowest correlation test subjects of a trained model (original
+## and reconstruction) and resample them from ico-6 to each subject's 32k_fs_LR sphere.
+##
+## Subjects can be left or right hemispheres: recon_save_as_gifti.py puts the hemisphere in
+## each file name (.L.shape.gii / .R.shape.gii) and everything below follows it.
+##
+## Usage: edit the two paths below, or pass them:
+##   sbatch reinflate_recon.sh <recon_dir> <model_path>
 
 
 ## user specified
-recon_dir="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder/utils/second_trial_with_record"
-model_path=/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/2026-11-25-15:35:09-epoch_100-LR_0.0001-dims_192-optim_AdamW
-
+recon_dir="${1:-/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder/utils/second_trial_with_record}"
+model_path="${2:-/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/2026-11-25-15:35:09-epoch_100-LR_0.0001-dims_192-optim_AdamW}"
 
 
 ## should be constant
+repo_dir="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder"
 base_dir="/ceph/chpc/rcif_datasets/hcpya/S1200"
-icos_dir="/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder/surfaces"
+icos_dir="${repo_dir}/surfaces"
 
 ico_res=6
-from_sphere_L="${icos_dir}/ico-${ico_res}.L.surf.gii"
-#ico_R="${icos_dir}/ico-${ico_res}.R.surf.gii"
+type="corrThickness"
+expected=6     # high / median / low, original + reconstructed
 
-python3 ./recon_save_as_gifti.py --out_dir "${recon_dir}" --model_dir "${model_path}"
+if ! python3 "${repo_dir}/utils/testing/recon_save_as_gifti.py" --out_dir "${recon_dir}" --model_dir "${model_path}"; then
+    echo "recon_save_as_gifti.py failed; skipping resampling" >&2
+    exit 1
+fi
 
 
 ico_store="${recon_dir}/original_icos"
-if ! test -e "${ico_store}"; then
-        mkdir "${ico_store}"
-    fi
-
 surfaces="${recon_dir}/surfaces"
-if ! test -e "${surfaces}"; then
-        mkdir "${surfaces}"
-    fi
+mkdir -p "${ico_store}" "${surfaces}"
 
 
 ## root to pull shape data from
 module load workbench
 
-for file in "${recon_dir}"/*; do
-    
-    full_sphere=$(basename "$file")
-    type="corrThickness"
+done_count=0
+
+for in_metric in "${recon_dir}"/*.shape.gii; do
+
+    # e.g. original_high_correlation_subj-100307-.R.shape.gii
+    full_sphere=$(basename "${in_metric}")
 
     subject_no_id="${full_sphere%%-*}"
 
     id="${full_sphere#*subj-}"
     id="${id%%-*}"
 
-    if [[ "${id}" =~ ^[0-9]+$ ]]; then
-        echo "Valid positive integer"
-        to_sphere_L="$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii"
+    # skips files that are already resampled (their names have no "subj-<id>-")
+    [[ "${id}" =~ ^[0-9]+$ ]] || continue
 
-        ## set the structure of the generated icosphere
-        in_metric="${recon_dir}/${full_sphere}"
-        wb_command -set-structure "${in_metric}" CORTEX_LEFT
+    case "${full_sphere}" in
+        *.L.shape.gii) hemi="L"; structure="CORTEX_LEFT" ;;
+        *.R.shape.gii) hemi="R"; structure="CORTEX_RIGHT" ;;
+        *) echo "no hemisphere in file name: ${full_sphere}" >&2; exit 1 ;;
+    esac
 
-        out_metric="${recon_dir}/${subject_no_id}_${id}_${type}_32k_fs.L.shape.gii"
+    echo "Resampling ${full_sphere} (subject ${id}, hemisphere ${hemi})"
 
-        # resample from the icosphere back in to hcpya sphere
-        # which you can then just display on brain surf
-        wb_command -metric-resample "${in_metric}" "${from_sphere_L}" "${to_sphere_L}" BARYCENTRIC "${out_metric}"
-        
-        # bookkeeping
-        mv "${in_metric}" "${ico_store}"
+    subject_dir="${base_dir}/${id}/MNINonLinear/fsaverage_LR32k"
+    from_sphere="${icos_dir}/ico-${ico_res}.${hemi}.surf.gii"
+    to_sphere="${subject_dir}/${id}.${hemi}.sphere.32k_fs_LR.surf.gii"
+    out_metric="${recon_dir}/${subject_no_id}_${id}_${type}_32k_fs.${hemi}.shape.gii"
 
+    # set the structure of the generated icosphere, then resample it back in to the hcpya
+    # sphere, which you can then just display on brain surf
+    wb_command -set-structure "${in_metric}" "${structure}" || exit 1
+    wb_command -metric-resample "${in_metric}" "${from_sphere}" "${to_sphere}" BARYCENTRIC "${out_metric}" || exit 1
 
+    # bookkeeping
+    mv "${in_metric}" "${ico_store}"
 
-        cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.sphere.32k_fs_LR.surf.gii" "${surfaces}"
-        cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.midthickness.32k_fs_LR.surf.gii" "${surfaces}"
-        cp "$base_dir/${id}/MNINonLinear/fsaverage_LR32k/${id}.L.inflated.32k_fs_LR.surf.gii" "${surfaces}"
+    for surface in sphere midthickness inflated; do
+        cp "${subject_dir}/${id}.${hemi}.${surface}.32k_fs_LR.surf.gii" "${surfaces}" || exit 1
+    done
 
-    fi
-
+    done_count=$((done_count + 1))
 done
 
+if [[ "${done_count}" -ne "${expected}" ]]; then
+    echo "expected ${expected} files to resample, got ${done_count}; check ${recon_dir}" >&2
+    exit 1
+fi
+
+echo "Done. ${done_count} files resampled in ${recon_dir}"

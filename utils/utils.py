@@ -225,15 +225,18 @@ def save_gifti(data, filename):
 def save_reconstruction_lucas(save_folder, recon,
                                 input,
                                 config,
-                                modifier=None
+                                modifier=None,
+                                hemi='L'
                                 ):
+    '''hemi ('L' or 'R') only sets the file name; ico-6 vertex order is the same for both.'''
+    assert hemi in ('L', 'R'), f"hemi must be 'L' or 'R', got {hemi!r}"
 
-    def load_and_save_L(sphere, sphere_title, data):
+    def load_and_save(sphere, sphere_title, data):
         for i in range(num_patches):
             indices_to_extract = indices_mesh_triangles[str(i)].values
             sphere[indices_to_extract,:] = data[0,i,:,:].transpose()
 
-        save_gifti(sphere, os.path.join(folder_to_save_model,f"{sphere_title}.L.shape.gii"))
+        save_gifti(sphere, os.path.join(folder_to_save_model,f"{sphere_title}.{hemi}.shape.gii"))
 
 
 
@@ -259,8 +262,8 @@ def save_reconstruction_lucas(save_folder, recon,
     new_recons = np.transpose(recons, (0,2,1,3))
     #save_gifti(reconstructed_sphere, os.path.join(folder_to_save_model,f'recon_{file_metadata}.R.shape.gii'))
 
-    load_and_save_L(original_sphere, f"original_{modifier}", new_inputs)
-    load_and_save_L(reconstructed_sphere, f"reconstructed_{modifier}", new_recons)
+    load_and_save(original_sphere, f"original_{modifier}", new_inputs)
+    load_and_save(reconstructed_sphere, f"reconstructed_{modifier}", new_recons)
 
 
 
