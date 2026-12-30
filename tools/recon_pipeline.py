@@ -597,16 +597,18 @@ def run(config, folder_to_save, run, sweep=False):
         test_targets_ = []
         test_preds_ = []
         test_subjects_ = []
+        test_labels_ = []
 
         for data in test_loader:
 
-            inputs, _, subjects = data[0].to(device).float(), data[1].to(device).float(), data[2].to(device).int()
+            inputs, labels, subjects = data[0].to(device).float(), data[1].to(device).float(), data[2].to(device).int()
 
             outputs = test_model(inputs)
 
             test_targets_.append(inputs.cpu().numpy())
             test_preds_.append(outputs.cpu().detach().numpy())
             test_subjects_.append(subjects.cpu().numpy())
+            test_labels_.append(labels.cpu().numpy())
 
     ##############################
     ###  TEST POSTPROCESSING   ###
@@ -618,10 +620,12 @@ def run(config, folder_to_save, run, sweep=False):
     # set it to 0 like the targets, so saved files and brain-space maps show no cortex there
     p = np.where(cortex, p, 0).astype(p.dtype)
     s = np.concatenate(test_subjects_)
+    l = np.concatenate(test_labels_)
 
     np.save(f"{bulk_data_folder}/targets_data.npy", t)
     np.save(f"{bulk_data_folder}/predicted_data.npy", p)
     np.save(f"{bulk_data_folder}/subjects_data.npy", s)
+    np.save(f"{bulk_data_folder}/cortex_labels_data.npy", l)
 
     test_mae = masked_mae(t, p, cortex)
 
@@ -678,29 +682,31 @@ def run(config, folder_to_save, run, sweep=False):
     
         target_brain_data = t[idx]
         recon_brain_data = p[idx]
-        delta = target_brain_data - recon_brain_data
 
         subject = s[idx][0]
+        label = l[idx][0]
         print(subject)
 
+        crtx = "R" if label else "L"
+        print(f"cortex {crtx}")
+
         run.log({f'{name}_subject': int(subject),
+                 f'{name}_cortex_label': crtx,
                  f'{name}_corr': corr_value})
 
-        np.save(f"{specific_recons}/{name}_target_subj-{subject}-.npy", target_brain_data)
-        np.save(f"{specific_recons}/{name}_recon_subj-{subject}-.npy", recon_brain_data)
-        np.save(f"{specific_recons}/{name}_delta_subj-{subject}-.npy", delta)
+        np.save(f"{specific_recons}/{name}_target_subj-{subject}-{crtx}-.npy", target_brain_data)
+        np.save(f"{specific_recons}/{name}_recon_subj-{subject}-{crtx}-.npy", recon_brain_data)
 
-        brain_modifier = f"{name}_corr-{subject}-"
+
+        brain_modifier = f"{name}_corr-{subject}-{crtx}"
         print(f"saving {brain_modifier}...")
 
         display_single_scatter(target_brain_data[cortex][None], recon_brain_data[cortex][None],
                                f"{specific_recons}/{brain_modifier}")
         
         if resample_paradigm == "lucas":
-            save_reconstruction_lucas(folder_to_save, recon_brain_data, target_brain_data, config, brain_modifier)
-        elif resample_paradigm == "samuel":
-            save_reconstruction_samuel(folder_to_save, recon_brain_data, target_brain_data, subject, config, brain_modifier)
-
+            save_reconstruction_lucas(folder_to_save, recon_brain_data, target_brain_data, config, brain_modifier, crtx)
+        
 
     ## w&b run stuff
     run.finish()

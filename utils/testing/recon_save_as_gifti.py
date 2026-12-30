@@ -17,8 +17,8 @@ from models.sit_recon_encoder import SiT
 from models.mlp_recon_autoencoder import MLPAutoencoder as MLP
 from models.samuel_autoencoder import SurfaceImageTransformer_ICArecon as Samuel_AE
 from models.lucas_autoencoder import SurfaceImageTransformer_ICArecon as LuSiT
-from utils.utils import get_dataloaders, calculate_correlation, cortex_mask, masked_mae, save_reconstruction_lucas, display_single_scatter
-from utils.experiment_log import log_experiment, hparam_summary, raise_on_sigterm, status_from_exception
+from utils import get_dataloaders, calculate_correlation, cortex_mask, masked_mae, save_reconstruction_lucas, display_single_scatter
+from experiment_log import log_experiment, hparam_summary, raise_on_sigterm, status_from_exception
 
 
 device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
@@ -130,27 +130,35 @@ def main(model_path, folder_to_save, config, run_record=None):
         test_targets_ = []
         test_preds_ = []
         test_subjects_ = []
+        test_labels_ = []
 
         for data in test_loader:
 
-            inputs, _, subjects = data[0].to(device).float(), data[1].to(device).float(), data[2].to(device).int()
+            inputs, labels, subjects = data[0].to(device).float(), data[1].to(device).float(), data[2].to(device).int()
 
             outputs = test_model(inputs)
 
             test_targets_.append(inputs.cpu().numpy())
             test_preds_.append(outputs.cpu().detach().numpy())
             test_subjects_.append(subjects.cpu().numpy())
+            test_labels_.append(labels.cpu().numpy())
 
+        ##############################
+        ###  TEST POSTPROCESSING   ###
+        ##############################
 
         t = np.concatenate(test_targets_)
         p = np.concatenate(test_preds_)
-        # the model's output on the medial wall is not trained, so set it to 0 like the targets
+        # the medial wall is not trained (masked from the loss), so its output is arbitrary:
+        # set it to 0 like the targets, so saved files and brain-space maps show no cortex there
         p = np.where(cortex, p, 0).astype(p.dtype)
         s = np.concatenate(test_subjects_)
+        l = np.concatenate(test_labels_)
 
         np.save(f"{bulk_data_folder}/targets_data.npy", t)
         np.save(f"{bulk_data_folder}/predicted_data.npy", p)
         np.save(f"{bulk_data_folder}/subjects_data.npy", s)
+        np.save(f"{bulk_data_folder}/cortex_labels_data.npy", l)
 
         test_mae = masked_mae(t, p, cortex)
         print('| TESTING RESULTS | MAE - {:.4f}'.format( test_mae ))
@@ -182,34 +190,50 @@ def main(model_path, folder_to_save, config, run_record=None):
             os.mkdir(specific_recons)
             print('Creating folder: {}'.format(specific_recons))
         
-        # metadata list of tuples, stores the indicator (for naming purposes) and the associated index
-        metadata = [("high", -1), ("median", int(len(df)/2)), ("low", 0)]
-        for name, i in metadata:
+    df = pd.DataFrame({'subject': np.arange(len(test_corr)), 'corr': test_corr})
+    df.to_csv(f'{bulk_data_folder}/subject_correlations.csv', index=False)
 
-            idx = int(df_sorted.iloc[i].subject)
-            corr_value = float(df_sorted.iloc[i]['corr'])
-            print(f"{name} correlation {corr_value}, found at id {idx}")
+    # once we have the correlations dataframe, sort by correlation so we can identify highest/lowest/median
+    df_sorted = df.sort_values('corr')
+
+
+
+    ## create new folders for better organization
+    specific_recons = f"{folder_to_save}/recons_snapshot"
+    if not os.path.exists(specific_recons):
+        os.mkdir(specific_recons)
+        print('Creating folder: {}'.format(specific_recons))
+    
+
+    # metadata list of tuples, stores the indicator (for naming purposes) and the associated index
+    metadata = [("high", -1), ("median", int(len(df)/2)), ("low", 0)]
+    for name, i in metadata:
+
+        idx = int(df_sorted.iloc[i].subject)
+        corr_value = float(df_sorted.iloc[i]['corr'])
+        print(f"{name} correlation {corr_value}, found at id {idx}")
+    
+        target_brain_data = t[idx]
+        recon_brain_data = p[idx]
+
+        subject = s[idx][0]
+        label = l[idx][0]
+        print(subject)
+
+        crtx = "R" if label else "L"
+        print(f"cortex {crtx}")
+
+        np.save(f"{specific_recons}/{name}_target_subj-{subject}-{crtx}-.npy", target_brain_data)
+        np.save(f"{specific_recons}/{name}_recon_subj-{subject}-{crtx}-.npy", recon_brain_data)
+
+
+        brain_modifier = f"{name}_corr-{subject}-{crtx}"
+        print(f"saving {brain_modifier}...")
+
+        display_single_scatter(target_brain_data[cortex][None], recon_brain_data[cortex][None],
+                               f"{specific_recons}/{brain_modifier}")
         
-            target_brain_data = t[idx]
-            recon_brain_data = p[idx]
-            delta = target_brain_data - recon_brain_data
-
-            subject = s[idx][0]
-            hemi = find_hemisphere(target_brain_data, subject, cortex, data_path, config)
-            metrics[f'{name}_subject'] = int(subject)
-            metrics[f'{name}_hemi'] = hemi
-            metrics[f'{name}_corr'] = corr_value
-
-            np.save(f"{specific_recons}/{name}_target_subj-{subject}-{hemi}.npy", target_brain_data)
-            np.save(f"{specific_recons}/{name}_recon_subj-{subject}-{hemi}.npy", recon_brain_data)
-            np.save(f"{specific_recons}/{name}_delta_subj-{subject}-{hemi}.npy", delta)
-
-            brain_modifier = f"{name}_correlation_subj-{subject}-"
-            print(f"saving {brain_modifier}...")
-
-            display_single_scatter(target_brain_data[cortex][None], recon_brain_data[cortex][None],
-                                   f"{specific_recons}/{brain_modifier}{hemi}")
-            save_reconstruction_lucas(folder_to_save, recon_brain_data, target_brain_data, config, brain_modifier, hemi=hemi)
+        save_reconstruction_lucas(folder_to_save, recon_brain_data, target_brain_data, config, brain_modifier, crtx)
 
         
 

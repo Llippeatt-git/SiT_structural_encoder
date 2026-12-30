@@ -21,7 +21,7 @@
 
 ## user specified
 recon_dir="${1:-/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/SiT_structural_encoder/utils/second_trial_with_record}"
-model_path="${2:-/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/2026-11-25-15:35:09-epoch_100-LR_0.0001-dims_192-optim_AdamW}"
+model_path="${2:-/ceph/chpc/shared/janine_bijsterbosch_group/lucas_scratch/logs/SiT/2026-12-29-16:18:31-epoch_100-LR_0.0003-dims_192-optim_AdamW}"
 
 
 ## should be constant
